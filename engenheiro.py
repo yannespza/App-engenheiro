@@ -662,6 +662,16 @@ def _versao_tupla(v):
         return (0,)
 
 
+def _ssl_contexto():
+    """Usa os certificados do certifi (o Windows as vezes nao tem a cadeia completa)."""
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
 def procurar_atualizacao(cfg):
     """Ao abrir, ve se tem versao nova no GitHub e oferece instalar."""
     if not EMPACOTADO or cfg.get("procurar_atualizacao", True) is False:
@@ -671,7 +681,7 @@ def procurar_atualizacao(cfg):
         req = urllib.request.Request(
             f"https://api.github.com/repos/{REPO_GITHUB}/releases/latest",
             headers={"Accept": "application/vnd.github+json", "User-Agent": "AMS2-Engenheiro"})
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with urllib.request.urlopen(req, timeout=5, context=_ssl_contexto()) as r:
             rel = json.load(r)
     except Exception:
         return  # sem internet ou sem versao publicada: segue normal
@@ -700,7 +710,9 @@ def procurar_atualizacao(cfg):
     destino = Path(tempfile.gettempdir()) / "AMS2-Engenheiro-Atualizacao.exe"
     print(f"Baixando a versao {nova}...")
     try:
-        urllib.request.urlretrieve(exe["browser_download_url"], destino)
+        with urllib.request.urlopen(exe["browser_download_url"], timeout=60, context=_ssl_contexto()) as r, \
+                open(destino, "wb") as f:
+            f.write(r.read())
     except Exception as e:
         print(f"Nao consegui baixar a atualizacao ({e}). Seguindo com a versao atual.")
         return
