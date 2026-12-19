@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.5"
+VERSAO = "0.6"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import telemetria as tel  # noqa: E402
@@ -574,6 +574,10 @@ class Engenheiro:
             except asyncio.CancelledError:
                 break
             except Exception as e:
+                import traceback
+                traceback.print_exc()  # vai para o engenheiro.log
+                while isinstance(e, BaseExceptionGroup) and e.exceptions:
+                    e = e.exceptions[0]  # mostra o erro de verdade, nao o "TaskGroup"
                 self._status("conectando", "Reconectando...")
                 self._log(f"Conexão caiu ({type(e).__name__}: {e}). Reconectando em 2 s...", "erro")
                 await asyncio.sleep(2)

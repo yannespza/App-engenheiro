@@ -232,27 +232,70 @@ def nome_enum(lista, valor):
     return lista[valor] if 0 <= valor < len(lista) else str(valor)
 
 
+class _VisaoMemoria:
+    """View somente leitura de um mapeamento nomeado que ja existe (Windows)."""
+
+    def __init__(self, handle, endereco, tamanho):
+        self._h, self._end, self.tamanho, self._pos = handle, endereco, tamanho, 0
+
+    @classmethod
+    def abrir(cls, nome, tamanhos):
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenFileMappingW.restype = ctypes.c_void_p
+        k32.OpenFileMappingW.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p]
+        k32.MapViewOfFile.restype = ctypes.c_void_p
+        k32.MapViewOfFile.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32,
+                                      ctypes.c_uint32, ctypes.c_size_t]
+        k32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        FILE_MAP_READ = 0x0004
+        h = k32.OpenFileMappingW(FILE_MAP_READ, False, nome)
+        if not h:
+            return None
+        for tam in tamanhos:
+            end = k32.MapViewOfFile(h, FILE_MAP_READ, 0, 0, tam)
+            if end:
+                v = cls(h, end, tam)
+                v._k32 = k32
+                return v
+        k32.CloseHandle(h)
+        return None
+
+    def seek(self, pos):
+        self._pos = pos
+
+    def read(self, n):
+        n = max(0, min(n, self.tamanho - self._pos))
+        dados = ctypes.string_at(self._end + self._pos, n)
+        self._pos += n
+        return dados
+
+    def close(self):
+        if self._end:
+            self._k32.UnmapViewOfFile(self._end)
+            self._k32.CloseHandle(self._h)
+            self._end = None
+
+
 class AMS2Reader:
     """Abre a memoria compartilhada e devolve copias consistentes."""
 
     def __init__(self):
-        self._mm = None
+        self._mm = None      # objeto com seek/read (view da memoria do jogo)
         self._size = None
 
     def _abrir(self):
         if sys.platform != "win32":
             raise RuntimeError("A memoria compartilhada do AMS2 so existe no Windows.")
-        for size in (ctypes.sizeof(SharedMemory), V13_SIZE):
-            try:
-                # tagname abre o mapeamento nomeado criado pelo jogo
-                self._mm = mmap.mmap(-1, size, SHARED_MEMORY_NAME, access=mmap.ACCESS_READ)
-                self._size = size
-                return
-            except (OSError, ValueError):
-                self._mm = None
-        raise RuntimeError(
-            "Nao achei a memoria do AMS2. Abra o jogo e ligue Opcoes > Sistema > "
-            "Shared Memory = 'Project CARS 2'.")
+        # Importante: so ABRE o mapeamento que o jogo criou. mmap.mmap(-1, ..., tagname)
+        # cria um novo (somente leitura) quando o jogo ainda nao esta aberto, e ai o
+        # jogo nao consegue escrever nele: a telemetria fica zerada ate reiniciar tudo.
+        self._mm = _VisaoMemoria.abrir(SHARED_MEMORY_NAME, (ctypes.sizeof(SharedMemory), V13_SIZE))
+        if self._mm is None:
+            raise RuntimeError(
+                "Nao achei a memoria do AMS2. Abra o jogo e ligue Opcoes > Sistema > "
+                "Shared Memory = 'Project CARS 2'.")
+        self._size = self._mm.tamanho
 
     def ler(self, tentativas=20):
         """Devolve um SharedMemory copiado sem leitura no meio de uma escrita."""

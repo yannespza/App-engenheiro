@@ -59,6 +59,8 @@ class Telemetria:
         while not self._parar.is_set():
             try:
                 d = self.leitor.ler()
+                if d.mGameState == 0:  # GAME_EXITED: jogo fechado ou memoria zerada
+                    raise RuntimeError("O AMS2 nao esta mandando dados. Abra o jogo e entre na pista.")
                 with self.lock:
                     self._atualizar(d)
                     self.dados = d
