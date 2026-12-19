@@ -21,6 +21,14 @@ piloto à frente, tempos, combustível, pneus) e mexe no menu de box por teclas.
 - `iniciar.bat --configurar-botao` escolhe o botão do volante para falar.
 - `iniciar.bat --testar-macro pedir_box` aperta as teclas da macro 5 s depois (vá pro jogo).
 
+## Janela do programa
+
+Ao abrir, aparece a janela do engenheiro. Ela mostra se está conectado, a pista, o carro, a sua
+posição e a conversa. Uns segundos depois de conectar, ela minimiza sozinha para a barra de
+tarefas. A bolinha fica verde quando está conectado e azul enquanto você segura o botão de falar.
+Para fechar o engenheiro, use "Sair" ou o X da janela. Os atalhos de teste (telemetria, botão do
+volante, chave) abrem uma janela de texto separada.
+
 ## Falar com o engenheiro
 
 Por padrão é push-to-talk: segure `F9` enquanto fala. Para usar um botão do volante,

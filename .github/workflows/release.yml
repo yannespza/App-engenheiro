@@ -36,7 +36,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check -r requirements.txt pyinstaller
-          python -m PyInstaller --noconfirm --clean --onedir --console --name "AMS2 Engenheiro" `
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name "AMS2 Engenheiro" `
             --add-data "config.json;." `
             --collect-all sounddevice --collect-all google.genai `
             --hidden-import pydirectinput --hidden-import keyboard --hidden-import pygame `

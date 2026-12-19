@@ -14,7 +14,7 @@ $vpy = ".\.venv-build\Scripts\python.exe"
 if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar bibliotecas." }
 
 # 2) Empacota com PyInstaller (pasta com o .exe, sem precisar de Python)
-& $vpy -m PyInstaller --noconfirm --clean --onedir --console --name $nome `
+& $vpy -m PyInstaller --noconfirm --clean --onedir --windowed --name $nome `
     --add-data "config.json;." `
     --collect-all sounddevice --collect-all google.genai `
     --hidden-import pydirectinput --hidden-import keyboard --hidden-import pygame `

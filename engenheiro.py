@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.4"
+VERSAO = "0.5"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import telemetria as tel  # noqa: E402
@@ -351,8 +351,9 @@ class Ferramentas:
 class PushToTalk:
     """Estado do botao de falar: tecla do teclado e/ou botao do volante."""
 
-    def __init__(self, cfg):
+    def __init__(self, cfg, log=print):
         self.cfg = cfg
+        self.log = log
         self._tecla = False
         self._botao = False
 
@@ -367,9 +368,9 @@ class PushToTalk:
                 import keyboard
                 keyboard.on_press_key(tecla, lambda e: setattr(self, "_tecla", True))
                 keyboard.on_release_key(tecla, lambda e: setattr(self, "_tecla", False))
-                print(f"Push-to-talk no teclado: {tecla.upper()}")
+                self.log(f"Botao de falar no teclado: {tecla.upper()}")
             except Exception as e:
-                print(f"Nao consegui usar a tecla {tecla}: {e}")
+                self.log(f"Nao consegui usar a tecla {tecla}: {e}")
         if self.cfg.get("botao_volante") is not None:
             threading.Thread(target=self._volante, daemon=True).start()
 
@@ -387,10 +388,10 @@ class PushToTalk:
                 alvo = j
                 break
         if alvo is None:
-            print("Volante nao encontrado para o push-to-talk.")
+            self.log("Volante nao encontrado para o botao de falar.")
             return
         b = int(self.cfg["botao_volante"])
-        print(f"Push-to-talk no volante: {alvo.get_name()}, botao {b}")
+        self.log(f"Botao de falar no volante: {alvo.get_name()}, botao {b}")
         while True:
             pygame.event.pump()
             self._botao = bool(alvo.get_button(b))
@@ -399,16 +400,53 @@ class PushToTalk:
 
 # ---------------------------------------------------------------- sessao de voz
 class Engenheiro:
-    def __init__(self, cfg, chave):
+    def __init__(self, cfg, chave, ui=None):
         from google import genai
         self.cfg = cfg
+        self.ui = ui
+        self._buf = {"voce": "", "eng": ""}
         self.cliente = genai.Client(api_key=chave, http_options={"api_version": "v1beta"})
         self.telemetria = tel.Telemetria()
         self.ferr = Ferramentas(self.telemetria, Macros(cfg))
         self.ptt_ativo = cfg["push_to_talk"].get("ativo", True)
-        self.ptt = PushToTalk(cfg["push_to_talk"])
+        self.ptt = PushToTalk(cfg["push_to_talk"], log=self._log)
         self.fila_saida = asyncio.Queue()
         self.handle = None
+
+    def _log(self, texto, tag="info"):
+        if self.ui:
+            self.ui.escrever(texto, tag)
+        else:
+            print(texto)
+
+    def _status(self, estado, texto):
+        if self.ui:
+            self.ui.status(estado, texto)
+        print(texto)
+
+    def _fala(self, quem, pedaco):
+        """Junta os pedacos da transcricao e mostra uma frase por linha."""
+        outro = "eng" if quem == "voce" else "voce"
+        self._fechar_fala(outro)
+        self._buf[quem] += pedaco
+
+    def _fechar_fala(self, quem=None):
+        for q in ([quem] if quem else ["voce", "eng"]):
+            texto = self._buf[q].strip()
+            if texto:
+                self._log(("Você: " if q == "voce" else "Engenheiro: ") + texto, q)
+            self._buf[q] = ""
+
+    def linha_jogo(self):
+        r = self.telemetria.resumo()
+        if not isinstance(r, dict) or "erro" in r or not r.get("pista"):
+            return ""
+        partes = [r["pista"], r.get("carro") or ""]
+        if r.get("posicao"):
+            partes.append(f"P{r['posicao']}/{r.get('participantes')}")
+        if r.get("volta_atual"):
+            partes.append(f"volta {r['volta_atual']}")
+        return "AMS2: " + "  ·  ".join(p for p in partes if p)
 
     def _config_sessao(self):
         from google.genai import types
@@ -489,9 +527,11 @@ class Engenheiro:
                             if parte.inline_data and parte.inline_data.data:
                                 self.fila_saida.put_nowait(parte.inline_data.data)
                     if sc.input_transcription and sc.input_transcription.text:
-                        print(f"\n  voce: {sc.input_transcription.text}", end="", flush=True)
+                        self._fala("voce", sc.input_transcription.text)
                     if sc.output_transcription and sc.output_transcription.text:
-                        print(f"\n  eng: {sc.output_transcription.text}", end="", flush=True)
+                        self._fala("eng", sc.output_transcription.text)
+                    if sc.turn_complete:
+                        self._fechar_fala()
                 if msg.tool_call:
                     respostas = []
                     for fc in msg.tool_call.function_calls:
@@ -500,7 +540,7 @@ class Engenheiro:
                             r = await asyncio.to_thread(self.ferr.chamar, fc.name, args)
                         except Exception as e:
                             r = {"erro": str(e)}
-                        print(f"\n  [ferramenta] {fc.name} {args}")
+                        self._log(f"[{fc.name}] {json.dumps(r, ensure_ascii=False)[:200]}")
                         respostas.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"resultado": r}))
                     await sessao.send_tool_response(function_responses=respostas)
 
@@ -511,7 +551,7 @@ class Engenheiro:
             if not self.cfg.get("avisos_automaticos", True):
                 continue
             for ev in self.telemetria.pegar_eventos():
-                print(f"\n  [aviso] {ev}")
+                self._log(f"[aviso] {ev}")
                 await sessao.send_client_content(
                     turns=types.Content(role="user", parts=[types.Part(text=f"[AVISO] {ev}")]),
                     turn_complete=True)
@@ -525,7 +565,8 @@ class Engenheiro:
             try:
                 async with self.cliente.aio.live.connect(
                         model=self.cfg["modelo"], config=self._config_sessao()) as sessao:
-                    print("\nEngenheiro no radio." + (" Aperte o push-to-talk para falar." if self.ptt_ativo else " Pode falar."))
+                    self._status("conectado", "Conectado. Engenheiro no rádio.")
+                    self._log("Conectado." + (" Segure o botão de falar para falar." if self.ptt_ativo else " Pode falar."))
                     async with asyncio.TaskGroup() as tg:
                         tg.create_task(self._microfone(sessao))
                         tg.create_task(self._receber(sessao))
@@ -533,7 +574,8 @@ class Engenheiro:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                print(f"\nConexao caiu ({type(e).__name__}: {e}). Reconectando em 2 s...")
+                self._status("conectando", "Reconectando...")
+                self._log(f"Conexão caiu ({type(e).__name__}: {e}). Reconectando em 2 s...", "erro")
                 await asyncio.sleep(2)
         tarefa_som.cancel()
 
@@ -669,6 +711,46 @@ def procurar_atualizacao(cfg):
     sys.exit(0)
 
 
+def garantir_console():
+    """No .exe com janela nao ha console; os modos de teste abrem um."""
+    if not EMPACOTADO or sys.platform != "win32":
+        return
+    try:
+        if sys.stdout is None or not sys.stdout.isatty():
+            import ctypes
+            if ctypes.windll.kernel32.AllocConsole():
+                sys.stdout = open("CONOUT$", "w", buffering=1, encoding="utf-8", errors="replace")
+                sys.stderr = sys.stdout
+                sys.stdin = open("CONIN$", "r")
+    except Exception:
+        pass
+
+
+def modo_janela(cfg):
+    """Modo normal: janela com status, minimiza depois de conectar."""
+    if EMPACOTADO and sys.stdout is None:
+        DADOS.mkdir(parents=True, exist_ok=True)
+        sys.stdout = open(DADOS / "engenheiro.log", "w", buffering=1, encoding="utf-8", errors="replace")
+        sys.stderr = sys.stdout
+    procurar_atualizacao(cfg)
+    chave = carregar_chave()
+    from janela import Janela
+    pt = cfg["push_to_talk"]
+    if pt.get("ativo", True):
+        partes = [f"tecla {pt.get('tecla_teclado', 'f9').upper()}"]
+        if pt.get("botao_volante") is not None:
+            partes.append(f"botão {pt['botao_volante']} do volante")
+        ptt = "Para falar, segure: " + " ou ".join(partes)
+    else:
+        ptt = "Microfone sempre aberto"
+    ui = Janela(VERSAO, ptt, cfg.get("minimizar_ao_conectar", True))
+    eng = Engenheiro(cfg, chave, ui=ui)
+    ui.ouvindo = lambda: eng.ptt.apertado
+    ui.linha_jogo = eng.linha_jogo
+    ui.escrever(f"AMS2 Engenheiro {VERSAO}. Configurações em {DADOS}")
+    ui.rodar(lambda: asyncio.run(eng.rodar()))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--telemetria", action="store_true")
@@ -677,11 +759,12 @@ def main():
     ap.add_argument("--testar-macro")
     ap.add_argument("--trocar-chave", action="store_true")
     a = ap.parse_args()
+    modo_teste = a.trocar_chave or a.telemetria or a.configurar_botao or a.descobrir_botao or a.testar_macro
+    if modo_teste:
+        garantir_console()
     cfg = carregar_config()
     print(f"AMS2 Engenheiro {VERSAO}")
     print(f"Configuracoes: {DADOS / 'config.json'}")
-    if not (a.telemetria or a.descobrir_botao or a.testar_macro):
-        procurar_atualizacao(cfg)
     try:
         if a.trocar_chave:
             carregar_chave(trocar=True)
@@ -694,19 +777,37 @@ def main():
         elif a.testar_macro:
             modo_testar_macro(a.testar_macro, cfg)
         else:
-            asyncio.run(Engenheiro(cfg, carregar_chave()).rodar())
+            modo_janela(cfg)
+            return
     except KeyboardInterrupt:
         print("\nTchau.")
     except SystemExit as e:
-        if e.code not in (None, 0):
-            print(e.code)
-        if EMPACOTADO:
-            input("\nEnter para fechar.")
-    except Exception:
+        if e.code in (None, 0):
+            return
+        print(e.code)
+        _avisar(str(e.code), modo_teste)
+    except Exception as e:
         import traceback
         traceback.print_exc()
-        if EMPACOTADO:
-            input("\nDeu erro. Mande um print desta janela. Enter para fechar.")
+        _avisar(f"Deu erro: {type(e).__name__}: {e}", modo_teste)
+
+
+def _avisar(texto, no_console):
+    """Mostra o erro: no console dos modos de teste, ou numa caixa no modo janela."""
+    if not EMPACOTADO:
+        return
+    if no_console:
+        input("\nEnter para fechar.")
+        return
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        r = tk.Tk()
+        r.withdraw()
+        messagebox.showerror("AMS2 Engenheiro", texto, parent=r)
+        r.destroy()
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":
