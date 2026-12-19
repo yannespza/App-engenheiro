@@ -28,6 +28,7 @@ if (-not $iscc) {
     $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
 if (-not $iscc) { throw "Nao achei o Inno Setup (ISCC.exe)." }
-& $iscc instalador.iss
+$versao = (Select-String -Path engenheiro.py -Pattern '^VERSAO = "(.+)"').Matches[0].Groups[1].Value
+& $iscc "/DAppVersion=$versao" instalador.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou." }
 Write-Host "Pronto: dist\AMS2-Engenheiro-Instalador.exe"
