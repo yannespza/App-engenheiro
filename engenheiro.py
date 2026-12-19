@@ -1,0 +1,713 @@
+"""Engenheiro de corrida por voz para o Automobilista 2, com Gemini Live.
+
+Uso:
+  python engenheiro.py                    -> liga o engenheiro
+  python engenheiro.py --telemetria       -> so mostra a telemetria (sem IA), para testar
+  python engenheiro.py --configurar-botao -> escolhe o botao do volante para falar
+  python engenheiro.py --descobrir-botao  -> mostra o numero dos botoes do volante
+  python engenheiro.py --testar-macro pedir_box  -> aperta as teclas da macro em 5 s
+
+  python engenheiro.py --trocar-chave     -> pede a chave do Gemini de novo
+
+A chave do Gemini e pedida numa janelinha na primeira vez e fica salva em
+%APPDATA%/AMS2 Engenheiro/chave.txt (ou use a variavel GEMINI_API_KEY).
+As configuracoes ficam em %APPDATA%/AMS2 Engenheiro/config.json.
+"""
+import argparse
+import asyncio
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+# Pasta do programa (no .exe do PyInstaller os arquivos ficam em sys._MEIPASS)
+PASTA = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+sys.path.insert(0, str(PASTA))
+# Pasta do usuario: chave e configuracao editavel
+DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
+EMPACOTADO = getattr(sys, "frozen", False)
+VERSAO = "0.4"
+REPO_GITHUB = "yannespza/App-engenheiro"
+
+import telemetria as tel  # noqa: E402
+import ams2_shm as shm  # noqa: E402
+from teclas import Macros  # noqa: E402
+
+ENTRADA_HZ = 16000
+SAIDA_HZ = 24000
+BLOCO = 1024
+
+INSTRUCOES = """Voce e o engenheiro de corrida do piloto no Automobilista 2, falando pelo radio.
+Fale sempre em portugues do Brasil, curto e direto, como um engenheiro de verdade:
+no maximo duas frases, numeros arredondados (gaps com uma casa decimal, combustivel em litros inteiros).
+O piloto esta dirigindo: nunca faca listas longas nem explique demais.
+
+Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao, gap, tempo ou combustivel.
+- resumo_corrida: posicao, voltas, tempos, gaps para frente e para tras, combustivel, bandeira.
+- classificacao: lista dos carros com gaps.
+- adversario: dados de um carro (frente, tras, lider ou uma posicao).
+- estado_do_carro: pneus, freios, danos, temperaturas, combustivel.
+Gaps em segundos: 'gap_frente_s' e o atraso do carro para o carro logo a frente.
+
+Combustivel: quando o piloto perguntar quanto falta para terminar, use plano_combustivel
+e responda em litros (falta_para_o_fim_litros) e se da para terminar sem parar.
+
+Box agendado: use agendar_box com o NUMERO da volta em cujo final ele entra no box.
+Pegue a volta atual em plano_combustivel ou resumo_corrida. 'Box nessa volta' = volta atual;
+'box na proxima volta' = volta atual + 1; 'box daqui N voltas' = volta atual + N.
+O agendar_box calcula sozinho os litros para chegar ao fim (a nao ser que o piloto diga os litros),
+ajusta o combustivel no menu e pede o box automaticamente no inicio da volta escolhida.
+Confirme a volta e os litros em uma frase. cancelar_box_agendado desfaz.
+
+Pneus: em agendar_box passe trocar_pneus=true ou false quando o piloto disser ("troca pneu", "sem pneu",
+"so combustivel"). Se ele disser o composto (duro, macio, intermediario, chuva), passe em composto;
+sem composto, a troca usa o mesmo composto que esta no carro. Se ele nao disser, olhe estado_do_carro: com desgaste acima de ~50% ou muitas voltas
+pela frente, recomende trocar; com pneu bom e poucas voltas, recomende nao trocar. Diga a recomendacao
+em uma frase e espere o 'sim' antes de mudar.
+
+Acoes no box (pedir_box, definir_combustivel, definir_troca_de_pneus, agendar_box) mexem no menu do jogo.
+Execute quando o piloto pedir claramente. Se for sugestao sua, pergunte antes e so execute depois do 'sim'.
+Depois de executar, confirme em poucas palavras. Se der erro de 'AMS2 nao esta em primeiro plano', avise.
+
+Mensagens que comecam com [AVISO] vem do sistema de telemetria: repasse ao piloto em uma frase, sem repetir a tag."""
+
+
+def carregar_config():
+    """Usa %APPDATA%/AMS2 Engenheiro/config.json; na primeira vez copia o padrao."""
+    DADOS.mkdir(parents=True, exist_ok=True)
+    arq = DADOS / "config.json"
+    if not arq.exists():
+        arq.write_text((PASTA / "config.json").read_text(encoding="utf-8"), encoding="utf-8")
+    with open(arq, encoding="utf-8") as f:
+        cfg = json.load(f)
+    # Atualiza teclas/macros quando a versao do programa traz macros novas,
+    # mantendo o resto (botao do volante, voz etc.) como o usuario deixou.
+    padrao = json.loads((PASTA / "config.json").read_text(encoding="utf-8"))
+    if cfg.get("versao_macros", 0) < padrao.get("versao_macros", 0):
+        for k in ("versao_macros", "teclas_do_jogo", "macros", "opcoes_pneus",
+                  "tempo_tecla_ms", "pausa_entre_teclas_ms", "_obs_macros"):
+            if k in padrao:
+                cfg[k] = padrao[k]
+        arq.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    return cfg
+
+
+def pedir_chave():
+    """Janelinha para colar a chave do Gemini; cai para o console se nao der."""
+    texto = ("Cole a sua chave do Gemini (crie gratis em aistudio.google.com > Get API key).\n"
+             "Ela fica salva so neste PC.")
+    try:
+        import tkinter as tk
+        from tkinter import simpledialog
+        raiz = tk.Tk()
+        raiz.withdraw()
+        raiz.attributes("-topmost", True)
+        chave = simpledialog.askstring("AMS2 Engenheiro - chave do Gemini", texto, parent=raiz, show="*")
+        raiz.destroy()
+    except Exception:
+        print(texto)
+        chave = input("Chave: ")
+    return (chave or "").strip()
+
+
+def carregar_chave(trocar=False):
+    chave = "" if trocar else os.environ.get("GEMINI_API_KEY", "").strip()
+    arq = DADOS / "chave.txt"
+    if not chave and not trocar:
+        for candidato in (arq, PASTA / "chave.txt", Path(sys.argv[0]).resolve().parent / "chave.txt"):
+            if candidato.exists():
+                chave = candidato.read_text(encoding="utf-8").strip()
+                if chave:
+                    break
+    if not chave:
+        chave = pedir_chave()
+        if not chave:
+            sys.exit("Sem chave do Gemini nao da pra ligar o engenheiro.")
+        DADOS.mkdir(parents=True, exist_ok=True)
+        arq.write_text(chave, encoding="utf-8")
+        print(f"Chave salva em {arq}")
+    return chave
+
+
+# ---------------------------------------------------------------- ferramentas
+def declarar_ferramentas():
+    from google.genai import types
+
+    def f(nome, desc, props=None, obrig=None):
+        schema = {"type": "object", "properties": props or {}}
+        if obrig:
+            schema["required"] = obrig
+        return types.FunctionDeclaration(name=nome, description=desc, parameters_json_schema=schema)
+
+    return [types.Tool(function_declarations=[
+        f("resumo_corrida", "Situacao atual: posicao, volta, tempos, gaps frente/tras, combustivel, bandeira, box."),
+        f("classificacao", "Classificacao completa com gaps para o lider e para o carro da frente.",
+          {"maximo": {"type": "integer", "description": "quantos carros listar"}}),
+        f("adversario", "Dados de um adversario e o gap ate ele.",
+          {"referencia": {"type": "string", "enum": ["frente", "tras", "lider", "posicao"]},
+           "posicao": {"type": "integer", "description": "usar com referencia=posicao"}},
+          ["referencia"]),
+        f("estado_do_carro", "Pneus (desgaste, temperatura, pressao), freios, danos, temperaturas, combustivel e consumo."),
+        f("pedir_box", "Liga o pedido de box do jogo (aviso no HUD): entra no box no fim desta volta. Use quando o piloto disser 'box', 'box nessa volta', 'vou parar'."),
+        f("definir_combustivel", "Define quantos litros colocar na proxima parada.",
+          {"litros": {"type": "integer"}}, ["litros"]),
+        f("plano_combustivel", "Conta de combustivel ate o fim: quanto falta, se da sem parar, e quantos litros "
+          "colocar se parar numa volta. Tambem informa a volta atual.",
+          {"volta_da_parada": {"type": "integer", "description": "numero da volta em cujo final ele para (opcional)"}}),
+        f("agendar_box", "Agenda o box no final de uma volta: ajusta os litros no menu agora e pede o box "
+          "sozinho quando essa volta comecar.",
+          {"volta_da_parada": {"type": "integer"},
+           "litros": {"type": "integer", "description": "opcional; sem isso calcula para chegar ao fim"},
+           "trocar_pneus": {"type": "boolean", "description": "opcional; true troca os 4 pneus, false so combustivel"},
+           "composto": {"type": "string", "enum": ["duro", "macio", "intermediario", "chuva", "auto"], "description": "opcional; sem isso usa o mesmo composto do carro"}},
+          ["volta_da_parada"]),
+        f("definir_troca_de_pneus", "Liga ou desliga a troca de pneus na proxima parada.",
+          {"trocar": {"type": "boolean"}, "composto": {"type": "string", "enum": ["duro", "macio", "intermediario", "chuva", "auto"], "description": "opcional; sem isso usa o mesmo composto do carro"}}, ["trocar"]),
+        f("cancelar_box_agendado", "Cancela o box agendado (e o pedido de box, se ja foi feito)."),
+    ])]
+
+
+class Ferramentas:
+    def __init__(self, t: tel.Telemetria, macros: Macros):
+        self.t = t
+        self.m = macros
+        self.lock_teclas = threading.Lock()
+        self.agendado = None  # {"volta": N, "litros": L, "pedido": bool}
+        # O que esta no menu de box do jogo (o jogo nao informa isso na telemetria).
+        # litros None = desconhecido: zera tudo antes de ajustar. Pneu comeca em "Nenhum".
+        self.menu = {"litros": None, "pneu": 0}
+        threading.Thread(target=self._vigiar_agenda, daemon=True).start()
+
+    def _box_pedido_no_jogo(self):
+        with self.t.lock:
+            d = self.t.dados
+            return d is not None and d.mPitSchedule == 1  # PIT_SCHEDULE_PLAYER_REQUESTED
+
+    def _vigiar_agenda(self):
+        """Pede o box sozinho quando comeca a volta agendada."""
+        while True:
+            time.sleep(0.5)
+            ag = self.agendado
+            if not ag or ag["pedido"]:
+                continue
+            volta, _ = self.t.volta_atual()
+            if volta is None or volta < ag["volta"]:
+                continue
+            try:
+                r = self._pedir_box()
+                if "erro" in r:
+                    raise RuntimeError(r["erro"])
+                ag["pedido"] = True
+                self.t.eventos.append(
+                    f"Box pedido: entra no box no fim desta volta ({ag['volta']}), {ag['litros']} litros preparados.")
+            except Exception as e:
+                # jogo fora de foco etc.: tenta de novo em 2 s e avisa uma vez
+                if not ag.get("avisou"):
+                    ag["avisou"] = True
+                    self.t.eventos.append(f"Nao consegui pedir o box: {e}")
+                time.sleep(2)
+
+    def _agendar(self, args):
+        volta = int(args["volta_da_parada"])
+        atual, _ = self.t.volta_atual()
+        if atual is None:
+            return {"erro": "Sem dados do jogo."}
+        if volta < atual:
+            return {"erro": f"A volta {volta} ja passou; a volta atual e {atual}."}
+        plano = self.t.plano_parada(volta)
+        if args.get("litros") is not None:
+            litros = int(args["litros"])
+        elif "erro" in plano:
+            return plano
+        else:
+            litros = plano["litros_a_colocar"]
+        rl = self._definir_litros(litros)
+        if "erro" in rl:
+            return rl
+        litros = rl["litros"]
+        r = {"ok": True, "volta_da_parada": volta, "litros_preparados": litros, "volta_atual": atual}
+        if args.get("trocar_pneus") is not None:
+            r["pneus"] = self._pneus(bool(args["trocar_pneus"]), args.get("composto"))
+        self.agendado = {"volta": volta, "litros": litros, "pedido": False}
+        if "erro" not in plano:
+            r.update({k: plano[k] for k in ("chega_no_box_com_litros", "nao_chega_no_box", "tanque_nao_comporta") if k in plano})
+        if volta == atual:
+            r["obs"] = "box sera pedido agora, para entrar no fim desta volta"
+        return r
+
+    def _pedir_box(self):
+        """Liga o pedido de box do jogo (o aviso no HUD) e confere se pegou."""
+        if self._box_pedido_no_jogo():
+            return {"ok": True, "ja_estava_pedido": True}
+        r = self._macro("pedir_box")
+        for _ in range(20):  # ate 2 s para o jogo refletir
+            time.sleep(0.1)
+            if self._box_pedido_no_jogo():
+                r["confirmado_no_jogo"] = True
+                return r
+        tecla = self.m.teclas.get("Pit Request Toggle", "?").upper()
+        return {"erro": f"Apertei {tecla}, mas o jogo nao registrou o pedido de box. "
+                        f"Confira se '{tecla}' esta ligada a 'Pedido de box' (Pit Request) nos controles do AMS2."}
+
+    def _capacidade(self):
+        with self.t.lock:
+            d = self.t.dados
+            if d is None or d.mFuelCapacity <= 0:
+                return None, None
+            return d.mFuelCapacity, d.mFuelLevel * d.mFuelCapacity
+
+    def _definir_litros(self, litros):
+        """Ajusta 'Combustivel' no menu PIT STOP (1 toque = 1 litro)."""
+        cap, agora = self._capacidade()
+        cap_i = int(cap) if cap else 210
+        alvo = max(0, min(cap_i, int(litros)))
+        atual = self.menu["litros"]
+        if atual is None:
+            menos, mais = cap_i + 5, alvo  # zera e sobe
+        else:
+            menos, mais = max(0, atual - alvo), max(0, alvo - atual)
+        if menos == 0 and mais == 0:
+            return {"ok": True, "litros": alvo, "ja_estava": True}
+        self.menu["litros"] = None  # se a macro parar no meio, fica desconhecido
+        r = self._macro("combustivel_litros", MENOS=menos, MAIS=mais)
+        # o jogo pode limitar ao espaco livre no tanque; nesse caso nao sabemos o valor exato
+        cabe = (cap - agora) if cap else None
+        self.menu["litros"] = alvo if (cabe is None or alvo <= cabe) else None
+        r["litros"] = alvo
+        return r
+
+    def _composto_atual(self):
+        with self.t.lock:
+            d = self.t.dados
+            nome = shm.texto(d.mTyreCompound[0]).lower() if d is not None else ""
+        if any(x in nome for x in ("inter",)):
+            return "intermediario"
+        if any(x in nome for x in ("wet", "rain", "chuva")):
+            return "chuva"
+        if any(x in nome for x in ("soft", "macio", "super")):
+            return "macio"
+        if any(x in nome for x in ("hard", "duro", "medium", "medio")):
+            return "duro"
+        return "auto"
+
+    def _pneus(self, trocar, composto=None):
+        indices = {"duro": 1, "macio": 2, "intermediario": 3, "chuva": 4, "auto": 5}
+        if trocar:
+            composto = composto or self._composto_atual()
+            alvo = indices.get(composto, 5)
+        else:
+            alvo = 0
+        n = len(self.m.config_opcoes_pneus)
+        passos = (alvo - self.menu["pneu"]) % n
+        if passos:
+            r = self._macro("pneus", PASSOS=passos)
+            self.menu["pneu"] = alvo
+        else:
+            r = {"ok": True, "ja_estava": True}
+        r["trocar_pneus"] = trocar
+        r["no_menu"] = self.m.config_opcoes_pneus[alvo]
+        return r
+
+    def _cancelar(self):
+        ag, self.agendado = self.agendado, None
+        if self._box_pedido_no_jogo():
+            self._macro("pedir_box")  # alterna: desliga o pedido
+            return {"ok": True, "pedido_de_box_desligado": True}
+        return {"ok": True, "tinha_agendamento": ag is not None}
+
+    def _macro(self, nome, **v):
+        with self.lock_teclas:
+            n = self.m.executar(nome, **v)
+        return {"ok": True, "teclas_apertadas": n}
+
+    def chamar(self, nome, args):
+        if nome == "resumo_corrida":
+            return self.t.resumo()
+        if nome == "classificacao":
+            return self.t.classificacao(int(args.get("maximo") or 30))
+        if nome == "adversario":
+            return self.t.adversario(args.get("referencia", "frente"), args.get("posicao"))
+        if nome == "estado_do_carro":
+            return self.t.carro()
+        if nome == "pedir_box":
+            return self._pedir_box()
+        if nome == "definir_combustivel":
+            return self._definir_litros(int(args["litros"]))
+        if nome == "plano_combustivel":
+            v = args.get("volta_da_parada")
+            return self.t.plano_parada(int(v) if v is not None else None)
+        if nome == "agendar_box":
+            return self._agendar(args)
+        if nome == "definir_troca_de_pneus":
+            return self._pneus(bool(args["trocar"]), args.get("composto"))
+        if nome == "cancelar_box_agendado":
+            return self._cancelar()
+        return {"erro": f"ferramenta desconhecida: {nome}"}
+
+
+# ---------------------------------------------------------------- push-to-talk
+class PushToTalk:
+    """Estado do botao de falar: tecla do teclado e/ou botao do volante."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self._tecla = False
+        self._botao = False
+
+    @property
+    def apertado(self):
+        return self._tecla or self._botao
+
+    def iniciar(self):
+        tecla = self.cfg.get("tecla_teclado")
+        if tecla:
+            try:
+                import keyboard
+                keyboard.on_press_key(tecla, lambda e: setattr(self, "_tecla", True))
+                keyboard.on_release_key(tecla, lambda e: setattr(self, "_tecla", False))
+                print(f"Push-to-talk no teclado: {tecla.upper()}")
+            except Exception as e:
+                print(f"Nao consegui usar a tecla {tecla}: {e}")
+        if self.cfg.get("botao_volante") is not None:
+            threading.Thread(target=self._volante, daemon=True).start()
+
+    def _volante(self):
+        os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+        import pygame
+        pygame.init()
+        pygame.joystick.init()
+        filtro = (self.cfg.get("volante_nome_contem") or "").lower()
+        alvo = None
+        for i in range(pygame.joystick.get_count()):
+            j = pygame.joystick.Joystick(i)
+            j.init()
+            if filtro in j.get_name().lower():
+                alvo = j
+                break
+        if alvo is None:
+            print("Volante nao encontrado para o push-to-talk.")
+            return
+        b = int(self.cfg["botao_volante"])
+        print(f"Push-to-talk no volante: {alvo.get_name()}, botao {b}")
+        while True:
+            pygame.event.pump()
+            self._botao = bool(alvo.get_button(b))
+            time.sleep(0.02)
+
+
+# ---------------------------------------------------------------- sessao de voz
+class Engenheiro:
+    def __init__(self, cfg, chave):
+        from google import genai
+        self.cfg = cfg
+        self.cliente = genai.Client(api_key=chave, http_options={"api_version": "v1beta"})
+        self.telemetria = tel.Telemetria()
+        self.ferr = Ferramentas(self.telemetria, Macros(cfg))
+        self.ptt_ativo = cfg["push_to_talk"].get("ativo", True)
+        self.ptt = PushToTalk(cfg["push_to_talk"])
+        self.fila_saida = asyncio.Queue()
+        self.handle = None
+
+    def _config_sessao(self):
+        from google.genai import types
+        rt = None
+        if self.ptt_ativo:
+            rt = types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(disabled=True))
+        return types.LiveConnectConfig(
+            response_modalities=[types.Modality.AUDIO],
+            system_instruction=types.Content(parts=[types.Part(text=INSTRUCOES)]),
+            speech_config=types.SpeechConfig(
+                language_code=self.cfg.get("idioma", "pt-BR"),
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self.cfg.get("voz", "Charon")))),
+            tools=declarar_ferramentas(),
+            realtime_input_config=rt,
+            input_audio_transcription=types.AudioTranscriptionConfig(),
+            output_audio_transcription=types.AudioTranscriptionConfig(),
+            # sessoes longas: corrida inteira sem cair
+            context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
+            session_resumption=types.SessionResumptionConfig(handle=self.handle),
+        )
+
+    async def _microfone(self, sessao):
+        import sounddevice as sd
+        from google.genai import types
+        stream = sd.RawInputStream(samplerate=ENTRADA_HZ, channels=1, dtype="int16", blocksize=BLOCO)
+        stream.start()
+        falando = False
+        try:
+            while True:
+                dados, _ = await asyncio.to_thread(stream.read, BLOCO)
+                dados = bytes(dados)
+                if self.ptt_ativo:
+                    if self.ptt.apertado and not falando:
+                        falando = True
+                        self._limpar_saida()  # interrompe o engenheiro
+                        await sessao.send_realtime_input(activity_start=types.ActivityStart())
+                    elif not self.ptt.apertado and falando:
+                        falando = False
+                        await sessao.send_realtime_input(activity_end=types.ActivityEnd())
+                    if not falando:
+                        continue
+                await sessao.send_realtime_input(
+                    audio=types.Blob(data=dados, mime_type=f"audio/pcm;rate={ENTRADA_HZ}"))
+        finally:
+            stream.close()
+
+    def _limpar_saida(self):
+        while not self.fila_saida.empty():
+            self.fila_saida.get_nowait()
+
+    async def _alto_falante(self):
+        import sounddevice as sd
+        stream = sd.RawOutputStream(samplerate=SAIDA_HZ, channels=1, dtype="int16")
+        stream.start()
+        try:
+            while True:
+                dados = await self.fila_saida.get()
+                await asyncio.to_thread(stream.write, dados)
+        finally:
+            stream.close()
+
+    async def _receber(self, sessao):
+        from google.genai import types
+        while True:
+            async for msg in sessao.receive():
+                if msg.session_resumption_update and msg.session_resumption_update.new_handle:
+                    self.handle = msg.session_resumption_update.new_handle
+                if msg.go_away:
+                    raise ConnectionResetError("servidor pediu reconexao")
+                sc = msg.server_content
+                if sc:
+                    if sc.interrupted:
+                        self._limpar_saida()
+                    if sc.model_turn:
+                        for parte in sc.model_turn.parts:
+                            if parte.inline_data and parte.inline_data.data:
+                                self.fila_saida.put_nowait(parte.inline_data.data)
+                    if sc.input_transcription and sc.input_transcription.text:
+                        print(f"\n  voce: {sc.input_transcription.text}", end="", flush=True)
+                    if sc.output_transcription and sc.output_transcription.text:
+                        print(f"\n  eng: {sc.output_transcription.text}", end="", flush=True)
+                if msg.tool_call:
+                    respostas = []
+                    for fc in msg.tool_call.function_calls:
+                        args = dict(fc.args or {})
+                        try:
+                            r = await asyncio.to_thread(self.ferr.chamar, fc.name, args)
+                        except Exception as e:
+                            r = {"erro": str(e)}
+                        print(f"\n  [ferramenta] {fc.name} {args}")
+                        respostas.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"resultado": r}))
+                    await sessao.send_tool_response(function_responses=respostas)
+
+    async def _avisos(self, sessao):
+        from google.genai import types
+        while True:
+            await asyncio.sleep(2)
+            if not self.cfg.get("avisos_automaticos", True):
+                continue
+            for ev in self.telemetria.pegar_eventos():
+                print(f"\n  [aviso] {ev}")
+                await sessao.send_client_content(
+                    turns=types.Content(role="user", parts=[types.Part(text=f"[AVISO] {ev}")]),
+                    turn_complete=True)
+
+    async def rodar(self):
+        self.telemetria.iniciar()
+        if self.ptt_ativo:
+            self.ptt.iniciar()
+        tarefa_som = asyncio.create_task(self._alto_falante())
+        while True:
+            try:
+                async with self.cliente.aio.live.connect(
+                        model=self.cfg["modelo"], config=self._config_sessao()) as sessao:
+                    print("\nEngenheiro no radio." + (" Aperte o push-to-talk para falar." if self.ptt_ativo else " Pode falar."))
+                    async with asyncio.TaskGroup() as tg:
+                        tg.create_task(self._microfone(sessao))
+                        tg.create_task(self._receber(sessao))
+                        tg.create_task(self._avisos(sessao))
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                print(f"\nConexao caiu ({type(e).__name__}: {e}). Reconectando em 2 s...")
+                await asyncio.sleep(2)
+        tarefa_som.cancel()
+
+
+# ---------------------------------------------------------------- modos de teste
+def modo_telemetria():
+    t = tel.Telemetria()
+    t.iniciar()
+    print("Lendo o AMS2. Ctrl+C para sair.")
+    while True:
+        time.sleep(2)
+        r = t.resumo()
+        print(json.dumps(r, ensure_ascii=False))
+        if "erro" not in r:
+            print("  frente:", json.dumps(t.adversario("frente"), ensure_ascii=False))
+        for ev in t.pegar_eventos():
+            print("  [aviso]", ev)
+
+
+def modo_descobrir_botao():
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    import pygame
+    pygame.init()
+    pygame.joystick.init()
+    js = [pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count())]
+    for j in js:
+        j.init()
+        print(f"Controle: {j.get_name()} ({j.get_numbuttons()} botoes)")
+    print("Aperte botoes do volante. Ctrl+C para sair.")
+    while True:
+        for ev in pygame.event.get():
+            if ev.type == pygame.JOYBUTTONDOWN:
+                print(f"{js[ev.joy].get_name()}: botao {ev.button}")
+        time.sleep(0.01)
+
+
+def modo_configurar_botao():
+    """Espera um botao do volante e grava como push-to-talk no config do usuario."""
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    import pygame
+    pygame.init()
+    pygame.joystick.init()
+    js = [pygame.joystick.Joystick(i) for i in range(pygame.joystick.get_count())]
+    for j in js:
+        j.init()
+    if not js:
+        print("Nenhum volante ou controle encontrado. Ligue o volante e tente de novo.")
+        return
+    print("Controles encontrados: " + ", ".join(j.get_name() for j in js))
+    print("\nAPERTE O BOTAO DO VOLANTE QUE VOCE QUER USAR PARA FALAR (Ctrl+C cancela)...")
+    pygame.event.clear()
+    while True:
+        for ev in pygame.event.get():
+            if ev.type == pygame.JOYBUTTONDOWN:
+                nome = js[ev.joy].get_name()
+                arq = DADOS / "config.json"
+                cfg = json.loads(arq.read_text(encoding="utf-8"))
+                ptt = cfg.setdefault("push_to_talk", {})
+                ptt["ativo"] = True
+                ptt["botao_volante"] = ev.button
+                ptt["volante_nome_contem"] = nome
+                arq.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(f"\nPronto: botao {ev.button} do '{nome}' agora e o botao de falar.")
+                print("A tecla F9 continua funcionando tambem.")
+                if EMPACOTADO:
+                    input("\nEnter para fechar.")
+                return
+        time.sleep(0.01)
+
+
+def modo_testar_macro(nome, cfg):
+    print(f"Va para o jogo (na pista). Em 5 s aperto a macro '{nome}'.")
+    time.sleep(5)
+    n = Macros(cfg).executar(nome, LITROS=20)
+    print(f"Pronto: {n} teclas.")
+
+
+
+# ---------------------------------------------------------------- atualizacao
+def _versao_tupla(v):
+    try:
+        return tuple(int(x) for x in v.strip().lstrip("vV").split("."))
+    except ValueError:
+        return (0,)
+
+
+def procurar_atualizacao(cfg):
+    """Ao abrir, ve se tem versao nova no GitHub e oferece instalar."""
+    if not EMPACOTADO or cfg.get("procurar_atualizacao", True) is False:
+        return
+    import urllib.request
+    try:
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{REPO_GITHUB}/releases/latest",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "AMS2-Engenheiro"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            rel = json.load(r)
+    except Exception:
+        return  # sem internet ou sem versao publicada: segue normal
+    nova = rel.get("tag_name", "")
+    if _versao_tupla(nova) <= _versao_tupla(VERSAO):
+        return
+    exe = next((x for x in rel.get("assets", []) if x.get("name", "").lower().endswith(".exe")), None)
+    if not exe:
+        return
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        ok = messagebox.askyesno(
+            "AMS2 Engenheiro",
+            f"Tem versao nova: {nova.lstrip('vV')} (voce tem {VERSAO}).\n\nAtualizar agora? Leva uns segundos.")
+        root.destroy()
+    except Exception:
+        ok = input(f"Versao nova {nova} disponivel. Atualizar agora? (s/n) ").strip().lower().startswith("s")
+    if not ok:
+        return
+    import subprocess
+    import tempfile
+    destino = Path(tempfile.gettempdir()) / "AMS2-Engenheiro-Atualizacao.exe"
+    print(f"Baixando a versao {nova}...")
+    try:
+        urllib.request.urlretrieve(exe["browser_download_url"], destino)
+    except Exception as e:
+        print(f"Nao consegui baixar a atualizacao ({e}). Seguindo com a versao atual.")
+        return
+    # espera este programa fechar e instala por cima, sem perguntas; o instalador reabre o app
+    cmd = f'ping -n 3 127.0.0.1 >nul & "{destino}" /SILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+    subprocess.Popen(cmd, shell=True, creationflags=0x00000008 | 0x00000200)  # DETACHED | NEW_GROUP
+    print("Atualizando... o engenheiro abre de novo sozinho.")
+    sys.exit(0)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--telemetria", action="store_true")
+    ap.add_argument("--descobrir-botao", action="store_true")
+    ap.add_argument("--configurar-botao", action="store_true")
+    ap.add_argument("--testar-macro")
+    ap.add_argument("--trocar-chave", action="store_true")
+    a = ap.parse_args()
+    cfg = carregar_config()
+    print(f"AMS2 Engenheiro {VERSAO}")
+    print(f"Configuracoes: {DADOS / 'config.json'}")
+    if not (a.telemetria or a.descobrir_botao or a.testar_macro):
+        procurar_atualizacao(cfg)
+    try:
+        if a.trocar_chave:
+            carregar_chave(trocar=True)
+        elif a.telemetria:
+            modo_telemetria()
+        elif a.configurar_botao:
+            modo_configurar_botao()
+        elif a.descobrir_botao:
+            modo_descobrir_botao()
+        elif a.testar_macro:
+            modo_testar_macro(a.testar_macro, cfg)
+        else:
+            asyncio.run(Engenheiro(cfg, carregar_chave()).rodar())
+    except KeyboardInterrupt:
+        print("\nTchau.")
+    except SystemExit as e:
+        if e.code not in (None, 0):
+            print(e.code)
+        if EMPACOTADO:
+            input("\nEnter para fechar.")
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        if EMPACOTADO:
+            input("\nDeu erro. Mande um print desta janela. Enter para fechar.")
+
+
+if __name__ == "__main__":
+    main()

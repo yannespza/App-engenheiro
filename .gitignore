@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+.venv-build/
+build/
+dist/
+*.spec
+chave.txt
+Chave.txt

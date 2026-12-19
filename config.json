@@ -1,0 +1,55 @@
+{
+  "modelo": "gemini-3.1-flash-live-preview",
+  "voz": "Charon",
+  "idioma": "pt-BR",
+  "push_to_talk": {
+    "ativo": true,
+    "tecla_teclado": "f9",
+    "botao_volante": null,
+    "volante_nome_contem": ""
+  },
+  "avisos_automaticos": true,
+  "teclas_do_jogo": {
+    "Car Management": "/",
+    "ICM Cycle": "e",
+    "ICM Menu Up": "w",
+    "ICM Menu Down": "s",
+    "ICM Menu Left": "a",
+    "ICM Menu Right": "d",
+    "Pit Request Toggle": "q"
+  },
+  "tempo_tecla_ms": 80,
+  "pausa_entre_teclas_ms": 80,
+  "macros": {
+    "pedir_box": [
+      "Pit Request Toggle"
+    ],
+    "combustivel_litros": [
+      "ICM Cycle",
+      "{ESPERA,400}",
+      "{MULTIPLE,3}ICM Menu Down",
+      "{MULTIPLE,MENOS}ICM Menu Left",
+      "{MULTIPLE,MAIS}ICM Menu Right",
+      "{MULTIPLE,3}ICM Menu Up",
+      "ICM Menu Left"
+    ],
+    "pneus": [
+      "ICM Cycle",
+      "{ESPERA,400}",
+      "{MULTIPLE,2}ICM Menu Down",
+      "{MULTIPLE,PASSOS}ICM Menu Right",
+      "{MULTIPLE,2}ICM Menu Up",
+      "ICM Menu Left"
+    ]
+  },
+  "_obs_macros": "Calibrado no AMS2 (dez/2026): E (Ciclo ICM) abre o menu na ultima pagina usada, com o cursor na linha FECHAR. Pagina PIT STOP: Estrategia, Pneus, Combustivel (1 litro por toque), Dano, Trocar piloto, Solicitar parada. As macros abrem com E, ajustam e fecham pelo FECHAR. Deixe o menu fechado na pagina PIT STOP.",
+  "opcoes_pneus": [
+    "Nenhum",
+    "Slick duro",
+    "Slick macio",
+    "Intermediario",
+    "Chuva",
+    "Auto. por Clima"
+  ],
+  "versao_macros": 2
+}

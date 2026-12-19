@@ -1,0 +1,64 @@
+# Engenheiro de corrida por voz (AMS2 + Gemini Live)
+
+Programa em Python que lê a telemetria do Automobilista 2 ao vivo e conversa com você por voz,
+em português, usando o Gemini Live. Ele responde perguntas sobre a corrida (posição, gaps,
+piloto à frente, tempos, combustível, pneus) e mexe no menu de box por teclas.
+
+## Antes de tudo (uma vez)
+
+1. **Python 3.11 ou mais novo** instalado (python.org, marque "Add to PATH").
+2. **AMS2:** Opções > Sistema > Shared Memory = "Project CARS 2".
+3. **AMS2, controles:** Ciclo ICM = `E`, ICM cima/baixo/esquerda/direita = `W`/`S`/`A`/`D`,
+   Pedido de box (Pit Request) = `Q` (pode ser a tecla secundária).
+   Dá pra trocar em `config.json` > `teclas_do_jogo`.
+4. **Chave do Gemini:** crie em https://aistudio.google.com ("Get API key"), gratuita.
+   Cole só a chave num arquivo `chave.txt` nesta pasta.
+
+## Rodar
+
+- `iniciar.bat` liga o engenheiro (na primeira vez instala tudo sozinho).
+- `iniciar.bat --telemetria` só mostra os dados do jogo, sem IA. Bom pra testar primeiro.
+- `iniciar.bat --configurar-botao` escolhe o botão do volante para falar.
+- `iniciar.bat --testar-macro pedir_box` aperta as teclas da macro 5 s depois (vá pro jogo).
+
+## Falar com o engenheiro
+
+Por padrão é push-to-talk: segure `F9` enquanto fala. Para usar um botão do volante,
+abra o atalho "AMS2 Engenheiro - botão de falar" (ou `iniciar.bat --configurar-botao`)
+e aperte o botão que quiser. Ele fica salvo; F9 continua valendo.
+Com `"ativo": false` o microfone fica sempre aberto (só recomendado com headset).
+
+Exemplos: "qual o gap pro carro da frente?", "quem tá na minha frente?", "quanto combustível
+eu tenho pra terminar?", "como estão os pneus?", "pede box nessa volta", "coloca 30 litros",
+"troca pra pneu de chuva na parada", "box daqui 3 voltas sem trocar pneu".
+
+Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e quando o pneu passa de 60%.
+
+## Menu de box (como as macros funcionam)
+
+As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),
+descem até Combustível ou Pneus na página **PIT STOP**, ajustam e fecham pelo FECHAR.
+
+- **Deixe o menu fechado na página PIT STOP.** Se você fechar o menu em outra página (Ajuste,
+  Diferencial, HUD), a próxima macro vai mexer na página errada.
+- Combustível: 1 toque = 1 litro. Na primeira vez em cada sessão ele zera tudo antes (uns 35 s
+  com o menu aberto); depois só ajusta a diferença.
+- Pneus: Nenhum, Slick duro, Slick macio, Intermediário, Chuva, Auto. por Clima. O programa
+  supõe que começa em "Nenhum". Se você mudar pneu ou estratégia na mão, ele perde a conta;
+  reinicie o engenheiro.
+
+## Ainda a conferir
+
+- **Pressão dos pneus**: o jogo diz que manda em PSI; conferir no primeiro teste.
+- **Modelo**: `gemini-3.1-flash-live-preview` (tem plano gratuito). Se o Google trocar o nome,
+  é só mudar `modelo` no `config.json`.
+
+## Arquivos
+
+| Arquivo | O que faz |
+| --- | --- |
+| `engenheiro.py` | Voz, conversa com o Gemini e ferramentas |
+| `telemetria.py` | Classificação, gaps, combustível, pneus e avisos |
+| `ams2_shm.py` | Leitura da memória compartilhada do jogo |
+| `teclas.py` | Macros de teclas do menu de box |
+| `config.json` | Modelo, voz, push-to-talk, teclas e macros |

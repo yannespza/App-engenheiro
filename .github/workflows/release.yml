@@ -1,0 +1,64 @@
+# Gera o instalador e publica uma versao nova quando uma tag vX.Y e enviada.
+# O app instalado confere a ultima versao publicada aqui e oferece atualizar.
+name: Publicar versao
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Conferir versao
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path engenheiro.py -Pattern '^VERSAO = "(.+)"').Matches[0].Groups[1].Value
+          "VERSAO=$v" >> $env:GITHUB_ENV
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "A tag $env:GITHUB_REF_NAME nao bate com VERSAO=$v em engenheiro.py"
+          }
+
+      - name: Empacotar com PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt pyinstaller
+          python -m PyInstaller --noconfirm --clean --onedir --console --name "AMS2 Engenheiro" `
+            --add-data "config.json;." `
+            --collect-all sounddevice --collect-all google.genai `
+            --hidden-import pydirectinput --hidden-import keyboard --hidden-import pygame `
+            engenheiro.py
+
+      - name: Gerar instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:VERSAO" instalador.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou" }
+
+      - name: Publicar
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME "dist/AMS2-Engenheiro-Instalador.exe" `
+            --title "AMS2 Engenheiro $env:VERSAO" --notes "Instale por cima da versao anterior. Chave e configuracoes sao mantidas."
+
+      - name: Guardar instalador (teste manual)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: dist/AMS2-Engenheiro-Instalador.exe
