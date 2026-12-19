@@ -10,4 +10,5 @@ conversa em português pelo Gemini Live e mexe no menu de box (combustível, pne
 ## Publicar uma versão nova
 
 1. Mude `VERSAO` em `engenheiro.py` (ex.: `"0.5"`).
-2. Crie a tag `v0.5` e envie. O GitHub Actions gera o instalador e publica em Releases.
+2. No GitHub, em Releases > "Draft a new release", crie a tag `v0.5` e clique em "Publish release".
+   O GitHub Actions gera o instalador e anexa no release em uns 5 minutos.

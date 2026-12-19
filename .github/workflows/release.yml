@@ -1,10 +1,13 @@
-# Gera o instalador e publica uma versao nova quando uma tag vX.Y e enviada.
+# Gera o instalador e anexa a versao quando um release vX.Y e publicado no GitHub
+# (ou quando uma tag vX.Y e enviada).
 # O app instalado confere a ultima versao publicada aqui e oferece atualizar.
 name: Publicar versao
 
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -53,8 +56,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME "dist/AMS2-Engenheiro-Instalador.exe" `
-            --title "AMS2 Engenheiro $env:VERSAO" --notes "Instale por cima da versao anterior. Chave e configuracoes sao mantidas."
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME "dist/AMS2-Engenheiro-Instalador.exe" --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME "dist/AMS2-Engenheiro-Instalador.exe" `
+              --title "AMS2 Engenheiro $env:VERSAO" --notes "Instale por cima da versao anterior. Chave e configuracoes sao mantidas."
+          }
 
       - name: Guardar instalador (teste manual)
         if: github.ref_type != 'tag'
