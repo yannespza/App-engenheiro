@@ -178,7 +178,57 @@ class Ferramentas:
         # O que esta no menu de box do jogo (o jogo nao informa isso na telemetria).
         # litros None = desconhecido: zera tudo antes de ajustar. Pneu comeca em "Nenhum".
         self.menu = {"litros": None, "pneu": 0}
+        self._sessao_menu = None
+        self._preparo_falhou_em = 0.0
         threading.Thread(target=self._vigiar_agenda, daemon=True).start()
+        threading.Thread(target=self._preparar_menu, daemon=True).start()
+
+    def _parado_no_box_ou_grid(self):
+        """Carro parado no box/garagem, ou no grid antes da largada, com o jogo rodando."""
+        with self.t.lock:
+            d = self.t.dados
+            if d is None or d.mGameState != 2:  # 2 = jogando
+                return None
+            sessao = (d.mSessionState, shm.texto(d.mTrackLocation), shm.texto(d.mCarName))
+            parado = abs(d.mSpeed) < 0.3
+            # no box fora da corrida (treino/quali); na corrida so no grid, para nunca
+            # mexer no menu no meio de um pit stop. Garagem fica de fora (teclas mexem no setup).
+            no_box = d.mPitMode == 2 and d.mSessionState not in (4, 5)
+            no_grid = d.mSessionState == 5 and d.mRaceState == 1  # corrida, ainda nao largou
+            return sessao if (parado and (no_box or no_grid)) else ("andando", sessao)
+
+    def _preparar_menu(self):
+        """Zera o combustivel do menu enquanto o carro esta parado (box ou grid).
+        Depois disso, cada ajuste na pista e so a diferenca: poucos segundos de menu."""
+        while True:
+            time.sleep(1)
+            try:
+                r = self._parado_no_box_ou_grid()
+                if r is None:
+                    continue
+                sessao = r[1] if r[0] == "andando" else r
+                if sessao != self._sessao_menu:
+                    # sessao nova: nao sabemos o que o jogo deixou no menu
+                    self._sessao_menu = sessao
+                    self.menu["litros"] = None
+                if r[0] == "andando" or self.menu["litros"] is not None:
+                    continue
+                if time.monotonic() - self._preparo_falhou_em < 30:
+                    continue
+                if not self.m.jogo_em_foco() or self.lock_teclas.locked():
+                    continue
+                time.sleep(2)  # espera assentar (acabou de parar / entrar na sessao)
+                r2 = self._parado_no_box_ou_grid()
+                if r2 is None or r2[0] == "andando" or self.menu["litros"] is not None:
+                    continue
+                cap, _ = self._capacidade()
+                zerar = (int(cap) if cap else 210) + 5
+                self._macro("combustivel_litros", MENOS=zerar, MAIS=0)
+                self.menu["litros"] = 0
+                print("Menu de box preparado: combustivel zerado.")
+            except Exception as e:  # jogo fora de foco no meio etc.
+                self._preparo_falhou_em = time.monotonic()
+                print(f"Nao consegui preparar o menu de box: {e}")
 
     def _box_pedido_no_jogo(self):
         with self.t.lock:

@@ -49,8 +49,9 @@ descem até Combustível ou Pneus na página **PIT STOP**, ajustam e fecham pelo
 
 - **Deixe o menu fechado na página PIT STOP.** Se você fechar o menu em outra página (Ajuste,
   Diferencial, HUD), a próxima macro vai mexer na página errada.
-- Combustível: 1 toque = 1 litro. Na primeira vez em cada sessão ele zera tudo antes (uns 35 s
-  com o menu aberto); depois só ajusta a diferença.
+- Combustível: 1 toque = 1 litro. Quando você está parado no grid antes da largada (ou no box
+  em treino e classificação), ele zera o combustível do menu sozinho, com o AMS2 em primeiro
+  plano. Assim, na pista, cada ajuste é só a diferença: uns 2 a 5 s de menu aberto.
 - Pneus: Nenhum, Slick duro, Slick macio, Intermediário, Chuva, Auto. por Clima. O programa
   supõe que começa em "Nenhum". Se você mudar pneu ou estratégia na mão, ele perde a conta;
   reinicie o engenheiro.
