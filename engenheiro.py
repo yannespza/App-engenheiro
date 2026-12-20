@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.6"
+VERSAO = "0.7"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import telemetria as tel  # noqa: E402
@@ -561,12 +561,19 @@ class Engenheiro:
         if self.ptt_ativo:
             self.ptt.iniciar()
         tarefa_som = asyncio.create_task(self._alto_falante())
+        primeira = True
+        falhas = 0
+        inicio = time.monotonic()
         while True:
             try:
                 async with self.cliente.aio.live.connect(
                         model=self.cfg["modelo"], config=self._config_sessao()) as sessao:
                     self._status("conectado", "Conectado. Engenheiro no rádio.")
-                    self._log("Conectado." + (" Segure o botão de falar para falar." if self.ptt_ativo else " Pode falar."))
+                    if primeira:
+                        self._log("Conectado." + (" Segure o botão de falar para falar." if self.ptt_ativo else " Pode falar."))
+                        primeira = False
+                    falhas = 0
+                    inicio = time.monotonic()
                     async with asyncio.TaskGroup() as tg:
                         tg.create_task(self._microfone(sessao))
                         tg.create_task(self._receber(sessao))
@@ -578,10 +585,35 @@ class Engenheiro:
                 traceback.print_exc()  # vai para o engenheiro.log
                 while isinstance(e, BaseExceptionGroup) and e.exceptions:
                     e = e.exceptions[0]  # mostra o erro de verdade, nao o "TaskGroup"
+                if _queda_normal(e) and time.monotonic() - inicio > 20:
+                    # O Google fecha a conexao depois de ~2 min sem falar e a cada ~10 min.
+                    # A conversa continua (retomada de sessao); so reconecta em silencio.
+                    print(f"Renovando conexao: {type(e).__name__}: {e}")
+                    await asyncio.sleep(0.3)
+                    continue
+                if getattr(e, "code", None) == 1007:
+                    self.handle = None  # retomada recusada: comeca uma sessao nova
+                falhas += 1
+                espera = min(30, 2 * falhas)
                 self._status("conectando", "Reconectando...")
-                self._log(f"Conexão caiu ({type(e).__name__}: {e}). Reconectando em 2 s...", "erro")
-                await asyncio.sleep(2)
+                self._log(f"Conexão caiu ({type(e).__name__}: {e}). Reconectando em {espera} s...", "erro")
+                await asyncio.sleep(espera)
         tarefa_som.cancel()
+
+
+def _queda_normal(e):
+    """Fechamentos esperados da Live API: ociosidade (1008), fim da vida da conexao
+    (1000/1001/1011 'deadline'), ou o aviso go_away do servidor."""
+    if isinstance(e, ConnectionResetError) and "reconexao" in str(e):
+        return True
+    codigo = getattr(e, "code", None)
+    if codigo is None:
+        rcvd = getattr(e, "rcvd", None)
+        codigo = getattr(rcvd, "code", None)
+    if codigo in (1000, 1001, 1006, 1008):
+        return True
+    texto = str(e).lower()
+    return codigo == 1011 and "deadline" in texto
 
 
 # ---------------------------------------------------------------- modos de teste
