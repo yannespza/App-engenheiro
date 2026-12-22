@@ -4,6 +4,7 @@ import threading
 import time
 
 import ams2_shm as shm
+import corrida
 
 N_PONTOS_GAP = 100  # marcas por volta usadas para medir gaps entre carros
 
@@ -44,6 +45,9 @@ class Telemetria:
         self._sessao = None
         self.eventos = []  # avisos para o engenheiro falar sozinho
         self._avisos_feitos = set()
+        self.hist = corrida.Historico()
+        self.radio_ativo = True
+        self.perda_box_padrao = None
         self._thread = None
         self._parar = threading.Event()
 
@@ -88,6 +92,7 @@ class Telemetria:
             self._tempos_volta.clear()
             self._volta_jogador = None
             self._avisos_feitos.clear()
+            self.hist.limpar()
 
         pista = d.mTrackLength or 0
         n = max(0, min(d.mNumParticipants, shm.STORED_PARTICIPANTS_MAX))
@@ -106,6 +111,11 @@ class Telemetria:
                     if len(marcas) > 3 * N_PONTOS_GAP:
                         for velho in sorted(marcas)[: len(marcas) - 3 * N_PONTOS_GAP]:
                             del marcas[velho]
+
+        n_ev = len(self.eventos)
+        self.hist.atualizar(self, d, agora)
+        if not self.radio_ativo:
+            del self.eventos[n_ev:]  # radio espontaneo desligado: so guarda o historico
 
         # combustivel e tempo por volta do jogador
         j = self._jogador_idx(d)
@@ -336,6 +346,10 @@ class Telemetria:
             d = self.dados
             if d is None:
                 return self._sem_dados()
+            return self._plano_sem_lock(d, volta_da_parada, margem_voltas)
+
+    def _plano_sem_lock(self, d, volta_da_parada=None, margem_voltas=0.5):
+        if True:
             if not self._consumos:
                 return {"erro": "Ainda nao tenho consumo medio: preciso de pelo menos uma volta completa sem box."}
             ult = self._consumos[-5:]
@@ -378,6 +392,24 @@ class Telemetria:
                     "tanque_nao_comporta": precisa_depois - max(0.0, chega_com) > cabe,
                 })
             return r
+
+    def estrategia(self):
+        with self.lock:
+            d = self.dados
+            if d is None:
+                return self._sem_dados()
+            return corrida.estrategia(self, d, self.hist, self.perda_box_padrao)
+
+    def momento_de_falar(self):
+        """Silencio inteligente: True na reta, parado ou no box; False em curva/freada."""
+        with self.lock:
+            d = self.dados
+            if d is None or d.mGameState != 2:
+                return True
+            if d.mSpeed < 8 or d.mPitMode != 0:
+                return True
+            reta = abs(d.mSteering) < 0.12 and abs(d.mAngularVelocity[1]) < 0.15
+            return reta and d.mBrake < 0.05 and d.mThrottle > 0.6
 
     def pegar_eventos(self):
         with self.lock:

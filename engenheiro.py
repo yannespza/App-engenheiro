@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.7"
+VERSAO = "0.8"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import telemetria as tel  # noqa: E402
@@ -49,6 +49,10 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
 - classificacao: lista dos carros com gaps.
 - adversario: dados de um carro (frente, tras, lider ou uma posicao).
 - estado_do_carro: pneus, freios, danos, temperaturas, combustivel.
+- estrategia: perda no box, em que posicao volta se parar agora e atras de quem, undercut no da frente,
+  desgaste do pneu e a melhor volta para parar dentro da janela de combustivel. Use para "e se eu parar agora?",
+  "da undercut?", "quando eu paro?". Fale o essencial: posicao na volta, atras de quem, e a recomendacao.
+  Diga que a perda no box e estimada se 'perda_no_box_origem' for 'estimada'.
 Gaps em segundos: 'gap_frente_s' e o atraso do carro para o carro logo a frente.
 
 Combustivel: quando o piloto perguntar quanto falta para terminar, use plano_combustivel
@@ -71,7 +75,9 @@ Acoes no box (pedir_box, definir_combustivel, definir_troca_de_pneus, agendar_bo
 Execute quando o piloto pedir claramente. Se for sugestao sua, pergunte antes e so execute depois do 'sim'.
 Depois de executar, confirme em poucas palavras. Se der erro de 'AMS2 nao esta em primeiro plano', avise.
 
-Mensagens que comecam com [AVISO] vem do sistema de telemetria: repasse ao piloto em uma frase, sem repetir a tag."""
+Mensagens que comecam com [AVISO] vem do sistema de telemetria (radio espontaneo): repasse ao piloto em UMA
+frase curta e natural, como um engenheiro no radio ("Box, box pro Senna, ele tava a tua frente."). Sem repetir a
+tag, sem perguntar nada de volta, a nao ser que o aviso peca. Se chegarem varios juntos, junte no que importa."""
 
 
 def carregar_config():
@@ -166,6 +172,8 @@ def declarar_ferramentas():
         f("definir_troca_de_pneus", "Liga ou desliga a troca de pneus na proxima parada.",
           {"trocar": {"type": "boolean"}, "composto": {"type": "string", "enum": ["duro", "macio", "intermediario", "chuva", "auto"], "description": "opcional; sem isso usa o mesmo composto do carro"}}, ["trocar"]),
         f("cancelar_box_agendado", "Cancela o box agendado (e o pedido de box, se ja foi feito)."),
+        f("estrategia", "Estrategia ao vivo: perda no box, posicao em que volta se parar agora, undercut, "
+          "desgaste do pneu e a melhor volta para parar."),
     ])]
 
 
@@ -385,6 +393,8 @@ class Ferramentas:
             return self._pedir_box()
         if nome == "definir_combustivel":
             return self._definir_litros(int(args["litros"]))
+        if nome == "estrategia":
+            return self.t.estrategia()
         if nome == "plano_combustivel":
             v = args.get("volta_da_parada")
             return self.t.plano_parada(int(v) if v is not None else None)
@@ -457,6 +467,9 @@ class Engenheiro:
         self._buf = {"voce": "", "eng": ""}
         self.cliente = genai.Client(api_key=chave, http_options={"api_version": "v1beta"})
         self.telemetria = tel.Telemetria()
+        self.telemetria.radio_ativo = cfg.get("radio_espontaneo", True)
+        self.telemetria.perda_box_padrao = cfg.get("perda_box_s")
+        self._ultima_fala_piloto = 0.0
         self.ferr = Ferramentas(self.telemetria, Macros(cfg))
         self.ptt_ativo = cfg["push_to_talk"].get("ativo", True)
         self.ptt = PushToTalk(cfg["push_to_talk"], log=self._log)
@@ -537,6 +550,7 @@ class Engenheiro:
                         await sessao.send_realtime_input(activity_start=types.ActivityStart())
                     elif not self.ptt.apertado and falando:
                         falando = False
+                        self._ultima_fala_piloto = time.monotonic()
                         await sessao.send_realtime_input(activity_end=types.ActivityEnd())
                     if not falando:
                         continue
@@ -553,10 +567,20 @@ class Engenheiro:
         import sounddevice as sd
         stream = sd.RawOutputStream(samplerate=SAIDA_HZ, channels=1, dtype="int16")
         stream.start()
+        ultimo = 0.0
         try:
             while True:
                 dados = await self.fila_saida.get()
+                agora = time.monotonic()
+                if self.cfg.get("silencio_inteligente", True) and agora - ultimo > 0.6:
+                    # Comeco de uma fala: espera a reta (sem curva nem freada).
+                    # Resposta a uma pergunta espera pouco; aviso espontaneo espera mais.
+                    limite = 1.5 if agora - self._ultima_fala_piloto < 15 else 8.0
+                    while (not self.telemetria.momento_de_falar()
+                           and time.monotonic() - agora < limite):
+                        await asyncio.sleep(0.1)
                 await asyncio.to_thread(stream.write, dados)
+                ultimo = time.monotonic()
         finally:
             stream.close()
 

@@ -42,6 +42,20 @@ eu tenho pra terminar?", "como estão os pneus?", "pede box nessa volta", "coloc
 
 Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e quando o pneu passa de 60%.
 
+## Rádio e estratégia (v0.8)
+
+- **Silêncio inteligente:** o engenheiro só começa a falar na reta (sem curva nem freada), parado
+  ou no box. Resposta a uma pergunta sua espera no máximo 1,5 s; aviso espontâneo espera até 8 s.
+  Desliga com `"silencio_inteligente": false` no config.json.
+- **Rádio espontâneo:** avisa sozinho quando um rival perto entra ou sai do box, quando o de trás
+  está tirando tempo ou você está alcançando o da frente, chuva começando ou parando, ganho e perda
+  de posição, volta mais rápida, faltam 5 voltas, última volta e janela de box.
+  Desliga com `"radio_espontaneo": false`.
+- **Estratégia ao vivo:** pergunte "e se eu parar agora?", "dá undercut?" ou "quando eu paro?".
+  Ele calcula a perda no box (medida nas paradas que acontecem na corrida, ou 25 s até medir; dá pra
+  fixar com `"perda_box_s": 22`), a posição em que você volta, atrás de quem, e a melhor volta para
+  parar dentro da janela de combustível.
+
 ## Menu de box (como as macros funcionam)
 
 As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),
