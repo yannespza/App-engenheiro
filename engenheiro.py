@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.8"
+VERSAO = "0.9"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import telemetria as tel  # noqa: E402
@@ -869,6 +869,7 @@ def modo_janela(cfg):
     eng = Engenheiro(cfg, chave, ui=ui)
     ui.ouvindo = lambda: eng.ptt.apertado
     ui.linha_jogo = eng.linha_jogo
+    ui.painel = eng.telemetria.painel
     ui.escrever(f"AMS2 Engenheiro {VERSAO}. Configurações em {DADOS}")
     ui.rodar(lambda: asyncio.run(eng.rodar()))
 

@@ -400,6 +400,50 @@ class Telemetria:
                 return self._sem_dados()
             return corrida.estrategia(self, d, self.hist, self.perda_box_padrao)
 
+    def painel(self):
+        """Numeros para a janela (atualizada 1x por segundo)."""
+        with self.lock:
+            d = self.dados
+            if d is None:
+                return None
+            j = self._jogador_idx(d)
+            p = d.mParticipantInfo[j]
+            carros = self._carros(d)
+            eu = next((c for c in carros if c["e_voce"]), None)
+            k = carros.index(eu) if eu else None
+            frente = tras = None
+            if eu is not None:
+                if k > 0:
+                    f = carros[k - 1]
+                    frente = {"nome": f["piloto"], "pos": f["posicao"],
+                              "gap": self._gap_entre(eu["piloto"], f["piloto"])}
+                if k + 1 < len(carros):
+                    t = carros[k + 1]
+                    tras = {"nome": t["piloto"], "pos": t["posicao"],
+                            "gap": self._gap_entre(t["piloto"], eu["piloto"])}
+            c = self._combustivel(d)
+            temps = []
+            for t in range(shm.TYRE_MAX):
+                tt = d.mTyreTreadTemp[t]
+                temps.append(round(tt - 273.15) if tt > 100 else round(d.mTyreTemp[t]))
+            return {
+                "pista": shm.texto(d.mTranslatedTrackLocation) or shm.texto(d.mTrackLocation),
+                "carro": shm.texto(d.mCarName),
+                "sessao": shm.nome_enum(shm.SESSION_STATES, d.mSessionState),
+                "pos": p.mRacePosition, "total": d.mNumParticipants,
+                "volta": p.mCurrentLap, "voltas": d.mLapsInEvent or None,
+                "tempo_restante": _fmt_tempo(_tempo_restante_s(d)),
+                "ultima": _fmt_tempo(d.mLastLapTime), "melhor": _fmt_tempo(d.mBestLapTime),
+                "fuel_l": c.get("combustivel_litros"), "fuel_voltas": c.get("voltas_de_combustivel"),
+                "fuel_pct": d.mFuelLevel, "falta_l": c.get("falta_para_o_fim_litros"),
+                "frente": frente, "tras": tras,
+                "desgaste": [round(x * 100) for x in d.mTyreWear], "temp_pneus": temps,
+                "bandeira": shm.nome_enum(shm.FLAG_COLOURS, d.mHighestFlagColour),
+                "box": shm.nome_enum(shm.PIT_MODES, d.mPitMode),
+                "box_pedido": d.mPitSchedule == 1,
+                "chuva": d.mRainDensity,
+            }
+
     def momento_de_falar(self):
         """Silencio inteligente: True na reta, parado ou no box; False em curva/freada."""
         with self.lock:
