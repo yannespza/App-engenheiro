@@ -7,6 +7,7 @@ import ams2_shm as shm
 import coach
 import corrida
 import memoria
+import relatorio
 import saude
 
 N_PONTOS_GAP = 100  # marcas por volta usadas para medir gaps entre carros
@@ -52,6 +53,7 @@ class Telemetria:
         self.coach = coach.Coach()
         self.saude = saude.Saude()
         self.memoria = memoria.Memoria()
+        self.relatorio = relatorio.Relatorio()
         self.radio_ativo = True
         self.perda_box_padrao = None
         self._thread = None
@@ -102,6 +104,7 @@ class Telemetria:
             self.coach.limpar()
             self.saude.limpar()
             self.memoria.limpar()
+            self.relatorio.limpar()
 
         pista = d.mTrackLength or 0
         n = max(0, min(d.mNumParticipants, shm.STORED_PARTICIPANTS_MAX))
@@ -135,6 +138,10 @@ class Telemetria:
             self.memoria.atualizar(self, d, agora)
         except Exception as e:
             print("memoria:", e)
+        try:
+            self.relatorio.atualizar(self, d)
+        except Exception as e:
+            print("relatorio:", e)
         if not self.radio_ativo:
             del self.eventos[n_ev:]  # radio espontaneo desligado: so guarda o historico
 
@@ -449,6 +456,9 @@ class Telemetria:
 
     def memoria_piloto(self):
         return self._com_dados(self.memoria.consulta)
+
+    def relatorio_corrida(self):
+        return self._com_dados(self.relatorio.consulta)
 
     def metas(self):
         with self.lock:

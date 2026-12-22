@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.13"
+VERSAO = "0.14"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import saude  # noqa: E402
@@ -71,6 +71,8 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
 - nova_meta / metas: "tres voltas em 1:32" vira tempo_volta valor 92 voltas 3. Confirme a meta numa frase.
 - briefing: no aviso [briefing] ou quando ele pedir. memoria_piloto: recorde e historico nessa pista com esse carro.
 - mudar_personalidade: "fica mais calmo", "seja engracado", "pode ser bravo".
+- Aviso [entrevista]: ofereca a entrevista; se ele topar, vire um reporter de TV animado, uma pergunta por vez,
+  usando relatorio_corrida (ex.: "voce largou em P8 e chegou em P3, o que fez a diferenca?"). Encerre agradecendo.
 Avisos [reacao] (rodada, batida, fim de corrida) e ganho/perda de posicao: reaja no estilo da sua personalidade,
 uma frase. Aviso [memoria] de recorde pessoal: comemore.
 Avisos [carro], [dano], [pneu], [economia] e [meta] tambem chegam sozinhos. Em [dano] grave, use estrategia
@@ -220,6 +222,8 @@ def declarar_ferramentas():
         f("briefing", "Briefing antes da largada: voltas, combustivel que precisa (pela memoria), clima, "
           "posicao de largada e rivais para vigiar."),
         f("memoria_piloto", "Historico do piloto nessa pista com esse carro: recorde, consumo, erros, resultados."),
+        f("relatorio_corrida", "Relatorio da corrida (largou, terminou, melhor volta, regularidade, paradas, "
+          "mudancas de posicao). Use na entrevista de fim de corrida ou quando ele pedir o resumo da corrida."),
         f("mudar_personalidade", "Muda o jeito do engenheiro falar.",
           {"estilo": {"type": "string", "enum": list(PERSONALIDADES)}}, ["estilo"]),
         f("treino_guiado", "Treino guiado (so em treino livre): iniciar, ver o andamento ou parar.",
@@ -461,6 +465,8 @@ class Ferramentas:
             return self.t.briefing()
         if nome == "memoria_piloto":
             return self.t.memoria_piloto()
+        if nome == "relatorio_corrida":
+            return self.t.relatorio_corrida()
         if nome == "mudar_personalidade":
             return self.mudar_personalidade(args.get("estilo", "calmo"))
         if nome == "treino_guiado":
@@ -549,19 +555,29 @@ class Engenheiro:
         self.ferr = Ferramentas(self.telemetria, Macros(cfg))
         self.ferr.mudar_personalidade = self._mudar_personalidade
         import memoria
+        import relatorio
         self.telemetria.memoria = memoria.Memoria(DADOS / "memoria.json")
+        self.telemetria.relatorio = relatorio.Relatorio(DADOS / "relatorios")
+        self.celular = None
+        if cfg.get("painel_celular", True):
+            import celular
+            self.celular = celular.PainelCelular(self.telemetria.painel, int(cfg.get("porta_celular", 8787)))
         self.ptt_ativo = cfg["push_to_talk"].get("ativo", True)
         self.ptt = PushToTalk(cfg["push_to_talk"], log=self._log)
         self.fila_saida = asyncio.Queue()
         self.handle = None
 
     def _log(self, texto, tag="info"):
+        if getattr(self, "celular", None):
+            self.celular.falar(texto, tag)
         if self.ui:
             self.ui.escrever(texto, tag)
         else:
             print(texto)
 
     def _status(self, estado, texto):
+        if self.celular:
+            self.celular.status = (estado, texto)
         if self.ui:
             self.ui.status(estado, texto)
         print(texto)
@@ -779,6 +795,8 @@ class Engenheiro:
         self.telemetria.iniciar()
         if self.ptt_ativo:
             self.ptt.iniciar()
+        if self.celular and not self.celular.servidor:
+            self.celular.iniciar(log=self._log)
         from spotter import gerar_frases
         def preparar_frases():
             gerar_frases(DADOS / "frases", log=self._log)

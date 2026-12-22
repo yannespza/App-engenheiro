@@ -57,5 +57,7 @@
   "perda_box_s": null,
   "spotter": true,
   "comandos_rapidos": true,
-  "personalidade": "calmo"
+  "personalidade": "calmo",
+  "painel_celular": true,
+  "porta_celular": 8787
 }

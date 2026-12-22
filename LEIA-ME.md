@@ -101,6 +101,19 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
   rodadas e resultados (em `%APPDATA%\AMS2 Engenheiro\memoria.json`). Ele avisa quando você bate o
   recorde. Pergunte "qual meu recorde aqui?".
 
+## Relatório, entrevista e painel no celular (v0.14)
+
+- **Relatório pós-corrida:** quando a corrida termina, ele salva um relatório (largada, chegada,
+  melhor volta, média, regularidade, paradas e o tempo de cada volta) em
+  `%APPDATA%\AMS2 Engenheiro\relatorios`, para abrir no navegador.
+- **Entrevista:** depois do resultado ele pergunta se você quer a entrevista de fim de corrida e vira
+  um repórter de TV, uma pergunta por vez.
+- **Painel no celular:** com o engenheiro conectado, o rádio da janela mostra um endereço como
+  `http://192.168.0.10:8787`. Abra no navegador do celular, no mesmo Wi-Fi: é o mesmo painel da janela
+  (posição, volta, combustível, gaps, pneus, bandeira e rádio). Na primeira vez o Windows pode
+  perguntar se libera o programa na rede: escolha só "Redes privadas". Desliga com
+  `"painel_celular": false`.
+
 ## Menu de box (como as macros funcionam)
 
 As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),
