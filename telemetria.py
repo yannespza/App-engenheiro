@@ -4,6 +4,7 @@ import threading
 import time
 
 import ams2_shm as shm
+import coach
 import corrida
 
 N_PONTOS_GAP = 100  # marcas por volta usadas para medir gaps entre carros
@@ -46,6 +47,7 @@ class Telemetria:
         self.eventos = []  # avisos para o engenheiro falar sozinho
         self._avisos_feitos = set()
         self.hist = corrida.Historico()
+        self.coach = coach.Coach()
         self.radio_ativo = True
         self.perda_box_padrao = None
         self._thread = None
@@ -93,6 +95,7 @@ class Telemetria:
             self._volta_jogador = None
             self._avisos_feitos.clear()
             self.hist.limpar()
+            self.coach.limpar()
 
         pista = d.mTrackLength or 0
         n = max(0, min(d.mNumParticipants, shm.STORED_PARTICIPANTS_MAX))
@@ -114,6 +117,10 @@ class Telemetria:
 
         n_ev = len(self.eventos)
         self.hist.atualizar(self, d, agora)
+        try:
+            self.coach.atualizar(self, d)
+        except Exception as e:  # o coach nunca pode derrubar a telemetria
+            print("coach:", e)
         if not self.radio_ativo:
             del self.eventos[n_ev:]  # radio espontaneo desligado: so guarda o historico
 
@@ -399,6 +406,20 @@ class Telemetria:
             if d is None:
                 return self._sem_dados()
             return corrida.estrategia(self, d, self.hist, self.perda_box_padrao)
+
+    def analise_volta(self):
+        with self.lock:
+            d = self.dados
+            if d is None:
+                return self._sem_dados()
+            return self.coach.consulta(self, d)
+
+    def treino_guiado(self, acao):
+        with self.lock:
+            d = self.dados
+            if d is None:
+                return self._sem_dados()
+            return self.coach.treino_guiado(self, d, acao)
 
     def painel(self):
         """Numeros para a janela (atualizada 1x por segundo)."""

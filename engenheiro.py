@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.10"
+VERSAO = "0.11"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import telemetria as tel  # noqa: E402
@@ -53,6 +53,10 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
   desgaste do pneu e a melhor volta para parar dentro da janela de combustivel. Use para "e se eu parar agora?",
   "da undercut?", "quando eu paro?". Fale o essencial: posicao na volta, atras de quem, e a recomendacao.
   Diga que a perda no box e estimada se 'perda_no_box_origem' for 'estimada'.
+- coach: onde o piloto perde tempo. Fale o pior trecho (pela % da volta ou km) e o motivo, numa frase.
+- treino_guiado: so em treino livre. Ofereca quando receber o aviso [treino]; inicie so se ele aceitar.
+Avisos [coach], [quali] e [treino] chegam sozinhos: transforme em uma frase de radio natural.
+Na classificacao fale pouco: temperatura do pneu na volta de saida, trafego antes de abrir a volta, distancia para a pole.
 Gaps em segundos: 'gap_frente_s' e o atraso do carro para o carro logo a frente.
 
 Combustivel: quando o piloto perguntar quanto falta para terminar, use plano_combustivel
@@ -178,6 +182,10 @@ def declarar_ferramentas():
         f("cancelar_box_agendado", "Cancela o box agendado (e o pedido de box, se ja foi feito)."),
         f("estrategia", "Estrategia ao vivo: perda no box, posicao em que volta se parar agora, undercut, "
           "desgaste do pneu e a melhor volta para parar."),
+        f("coach", "Compara a ultima volta limpa com a melhor: em que trecho da pista perdeu mais tempo e por que "
+          "(freou antes, mais lento no apice, acelerou mais tarde), e a consistencia."),
+        f("treino_guiado", "Treino guiado (so em treino livre): iniciar, ver o andamento ou parar.",
+          {"acao": {"type": "string", "enum": ["iniciar", "status", "parar"]}}, ["acao"]),
     ])]
 
 
@@ -399,6 +407,10 @@ class Ferramentas:
             return self._definir_litros(int(args["litros"]))
         if nome == "estrategia":
             return self.t.estrategia()
+        if nome == "coach":
+            return self.t.analise_volta()
+        if nome == "treino_guiado":
+            return self.t.treino_guiado(args.get("acao", "status"))
         if nome == "plano_combustivel":
             v = args.get("volta_da_parada")
             return self.t.plano_parada(int(v) if v is not None else None)

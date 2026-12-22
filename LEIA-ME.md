@@ -69,6 +69,16 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
   - "pode falar": liga de novo.
   Desliga com `"comandos_rapidos": false`.
 
+## Coach, classificação e treino guiado (v0.11)
+
+- **Coach:** a cada volta limpa ele compara com a sua melhor e, em treino e classificação, avisa
+  onde perdeu mais tempo (trecho da pista) e por quê: freou antes, passou mais lento no ponto mais
+  lento ou acelerou mais tarde. Pergunte "onde eu tô perdendo tempo?" a qualquer hora.
+- **Classificação:** na volta de saída avisa a temperatura dos pneus e se tem tráfego antes de abrir a
+  volta; depois de cada volta, a posição e quanto falta para a pole.
+- **Treino guiado (só em treino livre):** ao entrar no treino ele oferece um plano: 3 voltas de
+  referência, 5 voltas medindo consumo e uma simulação de corrida de 8 voltas. Diga "bora" para começar.
+
 ## Menu de box (como as macros funcionam)
 
 As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),
