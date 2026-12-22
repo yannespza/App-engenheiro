@@ -28,9 +28,10 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.11"
+VERSAO = "0.12"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
+import saude  # noqa: E402
 import telemetria as tel  # noqa: E402
 import ams2_shm as shm  # noqa: E402
 from teclas import Macros  # noqa: E402
@@ -55,6 +56,13 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
   Diga que a perda no box e estimada se 'perda_no_box_origem' for 'estimada'.
 - coach: onde o piloto perde tempo. Fale o pior trecho (pela % da volta ou km) e o motivo, numa frase.
 - treino_guiado: so em treino livre. Ofereca quando receber o aviso [treino]; inicie so se ele aceitar.
+- acerto: quando o piloto disser "saindo de frente", "saindo de traseira", "travando freio", "sem reta",
+  "quicando". Pergunte a fase da curva (entrada, meio, saida) se ele nao disse e for frente/traseira.
+  Recomende uma ou duas mudancas pequenas, usando os dados (camber, pressao) quando apontarem algo.
+- modo_economia: "preciso economizar", "modo economia". Diga quanto economizar por volta e como.
+- nova_meta / metas: "tres voltas em 1:32" vira tempo_volta valor 92 voltas 3. Confirme a meta numa frase.
+Avisos [carro], [dano], [pneu], [economia] e [meta] tambem chegam sozinhos. Em [dano] grave, use estrategia
+para dizer quanto perde parando.
 Avisos [coach], [quali] e [treino] chegam sozinhos: transforme em uma frase de radio natural.
 Na classificacao fale pouco: temperatura do pneu na volta de saida, trafego antes de abrir a volta, distancia para a pole.
 Gaps em segundos: 'gap_frente_s' e o atraso do carro para o carro logo a frente.
@@ -184,6 +192,19 @@ def declarar_ferramentas():
           "desgaste do pneu e a melhor volta para parar."),
         f("coach", "Compara a ultima volta limpa com a melhor: em que trecho da pista perdeu mais tempo e por que "
           "(freou antes, mais lento no apice, acelerou mais tarde), e a consistencia."),
+        f("acerto", "Sugestao de acerto para um problema que o piloto descreve, com as temperaturas de pneu "
+          "(dentro/meio/fora), pressoes, freios e altura da ultima volta.",
+          {"sintoma": {"type": "string", "enum": list(saude.SINTOMAS)},
+           "fase": {"type": "string", "enum": ["entrada", "meio", "saida"], "description": "fase da curva, se ele disser"}},
+          ["sintoma"]),
+        f("modo_economia", "Liga ou desliga o modo economia de combustivel (meta de litros por volta para chegar ao fim).",
+          {"ligar": {"type": "boolean"}, "meta_litros_por_volta": {"type": "number", "description": "opcional"}}, ["ligar"]),
+        f("nova_meta", "Cria uma meta durante a corrida e acompanha volta a volta.",
+          {"tipo": {"type": "string", "enum": ["tempo_volta", "consumo", "gap_frente", "posicao"]},
+           "valor": {"type": "number", "description": "tempo em segundos (1:32.5 = 92.5), litros, gap em s ou posicao"},
+           "voltas": {"type": "integer", "description": "quantas voltas (ou prazo em voltas)"}},
+          ["tipo", "valor", "voltas"]),
+        f("metas", "Lista as metas ativas e o progresso."),
         f("treino_guiado", "Treino guiado (so em treino livre): iniciar, ver o andamento ou parar.",
           {"acao": {"type": "string", "enum": ["iniciar", "status", "parar"]}}, ["acao"]),
     ])]
@@ -409,6 +430,15 @@ class Ferramentas:
             return self.t.estrategia()
         if nome == "coach":
             return self.t.analise_volta()
+        if nome == "acerto":
+            return self.t.acerto(args.get("sintoma", ""), args.get("fase"))
+        if nome == "modo_economia":
+            m = args.get("meta_litros_por_volta")
+            return self.t.modo_economia(bool(args.get("ligar", True)), float(m) if m else None)
+        if nome == "nova_meta":
+            return self.t.nova_meta(args["tipo"], args["valor"], args.get("voltas", 1))
+        if nome == "metas":
+            return self.t.metas()
         if nome == "treino_guiado":
             return self.t.treino_guiado(args.get("acao", "status"))
         if nome == "plano_combustivel":

@@ -6,6 +6,7 @@ import time
 import ams2_shm as shm
 import coach
 import corrida
+import saude
 
 N_PONTOS_GAP = 100  # marcas por volta usadas para medir gaps entre carros
 
@@ -48,6 +49,7 @@ class Telemetria:
         self._avisos_feitos = set()
         self.hist = corrida.Historico()
         self.coach = coach.Coach()
+        self.saude = saude.Saude()
         self.radio_ativo = True
         self.perda_box_padrao = None
         self._thread = None
@@ -96,6 +98,7 @@ class Telemetria:
             self._avisos_feitos.clear()
             self.hist.limpar()
             self.coach.limpar()
+            self.saude.limpar()
 
         pista = d.mTrackLength or 0
         n = max(0, min(d.mNumParticipants, shm.STORED_PARTICIPANTS_MAX))
@@ -121,6 +124,10 @@ class Telemetria:
             self.coach.atualizar(self, d)
         except Exception as e:  # o coach nunca pode derrubar a telemetria
             print("coach:", e)
+        try:
+            self.saude.atualizar(self, d, agora)
+        except Exception as e:
+            print("saude:", e)
         if not self.radio_ativo:
             del self.eventos[n_ev:]  # radio espontaneo desligado: so guarda o historico
 
@@ -413,6 +420,26 @@ class Telemetria:
             if d is None:
                 return self._sem_dados()
             return self.coach.consulta(self, d)
+
+    def _com_dados(self, f, *a):
+        with self.lock:
+            d = self.dados
+            if d is None:
+                return self._sem_dados()
+            return f(self, d, *a)
+
+    def acerto(self, sintoma, fase=None):
+        return self._com_dados(self.saude.acerto, sintoma, fase)
+
+    def modo_economia(self, ligar, meta=None):
+        return self._com_dados(self.saude.modo_economia, ligar, meta)
+
+    def nova_meta(self, tipo, valor, voltas):
+        return self._com_dados(self.saude.nova_meta, tipo, valor, voltas)
+
+    def metas(self):
+        with self.lock:
+            return self.saude.listar_metas()
 
     def treino_guiado(self, acao):
         with self.lock:

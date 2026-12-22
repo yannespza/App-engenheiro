@@ -79,6 +79,18 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
 - **Treino guiado (só em treino livre):** ao entrar no treino ele oferece um plano: 3 voltas de
   referência, 5 voltas medindo consumo e uma simulação de corrida de 8 voltas. Diga "bora" para começar.
 
+## Carro, acerto, economia e metas (v0.12)
+
+- **Alertas do carro:** água ou óleo superaquecendo, freio passando de ~950 graus, dano novo (asa,
+  motor, suspensão, freio) com a dica de parar ou não, e o pior pneu em 75% e 85% de desgaste.
+- **Acerto:** diga "tá saindo de frente no meio da curva" (ou de traseira, travando freio, sem reta,
+  quicando). Ele olha as temperaturas de pneu dentro/meio/fora, pressões e freios da última volta e
+  sugere uma ou duas mudanças pequenas. Você aplica no box.
+- **Modo economia:** "preciso economizar". Ele calcula a meta de litros por volta para chegar ao fim e
+  avisa a cada volta se você passou da meta e como economizar.
+- **Metas:** "três voltas abaixo de 1:32", "chegar a 1 segundo do da frente em 5 voltas", "subir para
+  P3 em 10 voltas", "5 voltas gastando no máximo 2 litros". Ele acompanha e diz se cumpriu.
+
 ## Menu de box (como as macros funcionam)
 
 As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),
