@@ -1,11 +1,8 @@
 # Gera o instalador e anexa a versao quando um release vX.Y e publicado no GitHub
-# (ou quando uma tag vX.Y e enviada).
 # O app instalado confere a ultima versao publicada aqui e oferece atualizar.
 name: Publicar versao
 
 on:
-  push:
-    tags: ["v*"]
   release:
     types: [published]
   workflow_dispatch:
