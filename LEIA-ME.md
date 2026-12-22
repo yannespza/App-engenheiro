@@ -91,6 +91,16 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
 - **Metas:** "três voltas abaixo de 1:32", "chegar a 1 segundo do da frente em 5 voltas", "subir para
   P3 em 10 voltas", "5 voltas gastando no máximo 2 litros". Ele acompanha e diz se cumpriu.
 
+## Personalidade, briefing e memória (v0.13)
+
+- **Personalidade:** calmo (padrão), bravo ou engraçado. Diga "seja engraçado" ou "fica mais calmo";
+  fica salvo. Ele reage no estilo a ultrapassagens, posições perdidas, rodadas, batidas e ao resultado.
+- **Briefing:** parado no grid antes da largada, ele faz um briefing curto: voltas, se o combustível dá
+  (pelo seu consumo de antes nessa pista), clima e quem vigiar.
+- **Memória do piloto:** guarda por pista e carro o seu recorde, consumo médio, voltas invalidadas,
+  rodadas e resultados (em `%APPDATA%\AMS2 Engenheiro\memoria.json`). Ele avisa quando você bate o
+  recorde. Pergunte "qual meu recorde aqui?".
+
 ## Menu de box (como as macros funcionam)
 
 As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),

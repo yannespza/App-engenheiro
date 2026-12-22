@@ -56,5 +56,6 @@
   "radio_espontaneo": true,
   "perda_box_s": null,
   "spotter": true,
-  "comandos_rapidos": true
+  "comandos_rapidos": true,
+  "personalidade": "calmo"
 }

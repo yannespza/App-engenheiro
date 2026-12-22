@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.12"
+VERSAO = "0.13"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import saude  # noqa: E402
@@ -39,6 +39,14 @@ from teclas import Macros  # noqa: E402
 ENTRADA_HZ = 16000
 SAIDA_HZ = 24000
 BLOCO = 1024
+
+PERSONALIDADES = {
+    "calmo": "Personalidade: calmo e profissional, tom tranquilo, incentiva sem exagero.",
+    "bravo": "Personalidade: exigente e esquentado, cobra o piloto quando ele erra, vibra forte nas conquistas. "
+             "Sem palavrao pesado.",
+    "engracado": "Personalidade: bem-humorado, faz piadinhas curtas e provoca o piloto de leve, mas passa a "
+                 "informacao certa primeiro.",
+}
 
 INSTRUCOES = """Voce e o engenheiro de corrida do piloto no Automobilista 2, falando pelo radio.
 Fale sempre em portugues do Brasil, curto e direto, como um engenheiro de verdade:
@@ -61,6 +69,10 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
   Recomende uma ou duas mudancas pequenas, usando os dados (camber, pressao) quando apontarem algo.
 - modo_economia: "preciso economizar", "modo economia". Diga quanto economizar por volta e como.
 - nova_meta / metas: "tres voltas em 1:32" vira tempo_volta valor 92 voltas 3. Confirme a meta numa frase.
+- briefing: no aviso [briefing] ou quando ele pedir. memoria_piloto: recorde e historico nessa pista com esse carro.
+- mudar_personalidade: "fica mais calmo", "seja engracado", "pode ser bravo".
+Avisos [reacao] (rodada, batida, fim de corrida) e ganho/perda de posicao: reaja no estilo da sua personalidade,
+uma frase. Aviso [memoria] de recorde pessoal: comemore.
 Avisos [carro], [dano], [pneu], [economia] e [meta] tambem chegam sozinhos. Em [dano] grave, use estrategia
 para dizer quanto perde parando.
 Avisos [coach], [quali] e [treino] chegam sozinhos: transforme em uma frase de radio natural.
@@ -205,6 +217,11 @@ def declarar_ferramentas():
            "voltas": {"type": "integer", "description": "quantas voltas (ou prazo em voltas)"}},
           ["tipo", "valor", "voltas"]),
         f("metas", "Lista as metas ativas e o progresso."),
+        f("briefing", "Briefing antes da largada: voltas, combustivel que precisa (pela memoria), clima, "
+          "posicao de largada e rivais para vigiar."),
+        f("memoria_piloto", "Historico do piloto nessa pista com esse carro: recorde, consumo, erros, resultados."),
+        f("mudar_personalidade", "Muda o jeito do engenheiro falar.",
+          {"estilo": {"type": "string", "enum": list(PERSONALIDADES)}}, ["estilo"]),
         f("treino_guiado", "Treino guiado (so em treino livre): iniciar, ver o andamento ou parar.",
           {"acao": {"type": "string", "enum": ["iniciar", "status", "parar"]}}, ["acao"]),
     ])]
@@ -220,6 +237,7 @@ class Ferramentas:
         # litros None = desconhecido: zera tudo antes de ajustar. Pneu comeca em "Nenhum".
         self.menu = {"litros": None, "pneu": 0}
         self._sessao_menu = None
+        self.mudar_personalidade = lambda estilo: {"erro": "indisponivel"}
         self._preparo_falhou_em = 0.0
         threading.Thread(target=self._vigiar_agenda, daemon=True).start()
         threading.Thread(target=self._preparar_menu, daemon=True).start()
@@ -439,6 +457,12 @@ class Ferramentas:
             return self.t.nova_meta(args["tipo"], args["valor"], args.get("voltas", 1))
         if nome == "metas":
             return self.t.metas()
+        if nome == "briefing":
+            return self.t.briefing()
+        if nome == "memoria_piloto":
+            return self.t.memoria_piloto()
+        if nome == "mudar_personalidade":
+            return self.mudar_personalidade(args.get("estilo", "calmo"))
         if nome == "treino_guiado":
             return self.t.treino_guiado(args.get("acao", "status"))
         if nome == "plano_combustivel":
@@ -523,6 +547,9 @@ class Engenheiro:
         self.frases = Frases(DADOS / "frases")
         self.spotter = Spotter(self.telemetria, self.frases)
         self.ferr = Ferramentas(self.telemetria, Macros(cfg))
+        self.ferr.mudar_personalidade = self._mudar_personalidade
+        import memoria
+        self.telemetria.memoria = memoria.Memoria(DADOS / "memoria.json")
         self.ptt_ativo = cfg["push_to_talk"].get("ativo", True)
         self.ptt = PushToTalk(cfg["push_to_talk"], log=self._log)
         self.fila_saida = asyncio.Queue()
@@ -538,6 +565,19 @@ class Engenheiro:
         if self.ui:
             self.ui.status(estado, texto)
         print(texto)
+
+    def _mudar_personalidade(self, estilo):
+        if estilo not in PERSONALIDADES:
+            return {"erro": "estilo desconhecido", "opcoes": list(PERSONALIDADES)}
+        self.cfg["personalidade"] = estilo
+        try:
+            arq = DADOS / "config.json"
+            c = json.loads(arq.read_text(encoding="utf-8"))
+            c["personalidade"] = estilo
+            arq.write_text(json.dumps(c, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as e:
+            self._log(f"nao salvei a personalidade: {e}")
+        return {"ok": True, "estilo": estilo, "a_partir_de_agora": PERSONALIDADES[estilo]}
 
     def _fala(self, quem, pedaco):
         """Junta os pedacos da transcricao e mostra uma frase por linha."""
@@ -618,7 +658,8 @@ class Engenheiro:
                 automatic_activity_detection=types.AutomaticActivityDetection(disabled=True))
         return types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
-            system_instruction=types.Content(parts=[types.Part(text=INSTRUCOES)]),
+            system_instruction=types.Content(parts=[types.Part(text=INSTRUCOES + "\n" + PERSONALIDADES.get(
+                self.cfg.get("personalidade", "calmo"), PERSONALIDADES["calmo"]))]),
             speech_config=types.SpeechConfig(
                 language_code=self.cfg.get("idioma", "pt-BR"),
                 voice_config=types.VoiceConfig(
