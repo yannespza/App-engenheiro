@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.9"
+VERSAO = "0.10"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import telemetria as tel  # noqa: E402
@@ -74,6 +74,10 @@ em uma frase e espere o 'sim' antes de mudar.
 Acoes no box (pedir_box, definir_combustivel, definir_troca_de_pneus, agendar_box) mexem no menu do jogo.
 Execute quando o piloto pedir claramente. Se for sugestao sua, pergunte antes e so execute depois do 'sim'.
 Depois de executar, confirme em poucas palavras. Se der erro de 'AMS2 nao esta em primeiro plano', avise.
+
+Comandos rapidos ('box box', 'repete', 'fica quieto', 'pode falar') ja sao executados pelo sistema na hora,
+com uma frase gravada. Quando o piloto disser um deles, nao chame ferramenta e responda no maximo "ok".
+Um spotter separado avisa carro do lado e bandeiras com frases gravadas: voce nao precisa repetir isso.
 
 Mensagens que comecam com [AVISO] vem do sistema de telemetria (radio espontaneo): repasse ao piloto em UMA
 frase curta e natural, como um engenheiro no radio ("Box, box pro Senna, ele tava a tua frente."). Sem repetir a
@@ -470,6 +474,12 @@ class Engenheiro:
         self.telemetria.radio_ativo = cfg.get("radio_espontaneo", True)
         self.telemetria.perda_box_padrao = cfg.get("perda_box_s")
         self._ultima_fala_piloto = 0.0
+        self._suprimir_ate = 0.0
+        self._audio_atual, self._ultimo_audio = [], []
+        self._comando_feito = False
+        from spotter import Frases, Spotter
+        self.frases = Frases(DADOS / "frases")
+        self.spotter = Spotter(self.telemetria, self.frases)
         self.ferr = Ferramentas(self.telemetria, Macros(cfg))
         self.ptt_ativo = cfg["push_to_talk"].get("ativo", True)
         self.ptt = PushToTalk(cfg["push_to_talk"], log=self._log)
@@ -492,8 +502,55 @@ class Engenheiro:
         outro = "eng" if quem == "voce" else "voce"
         self._fechar_fala(outro)
         self._buf[quem] += pedaco
+        if quem == "voce" and not self._comando_feito:
+            self._comando_rapido(self._buf["voce"])
+
+    def _comando_rapido(self, texto):
+        """'box box', 'repete', 'fica quieto', 'pode falar': resposta na hora, sem esperar a IA."""
+        if not self.cfg.get("comandos_rapidos", True):
+            return
+        import re
+        import unicodedata
+        t = unicodedata.normalize("NFD", texto.lower())
+        t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+        t = re.sub(r"[^a-z ]", " ", t)
+        acao = None
+        if re.search(r"\bbox\s+box\b", t):
+            acao = "box"
+        elif re.search(r"\b(repete|repita|repetir|fala de novo|nao entendi)\b", t):
+            acao = "repete"
+        elif re.search(r"\b(fica quieto|silencio|cala a boca|para de falar|quieto)\b", t):
+            acao = "quieto"
+        elif re.search(r"\b(pode falar|volta a falar|libera o radio|pode voltar a falar)\b", t):
+            acao = "falar"
+        if not acao:
+            return
+        self._comando_feito = True
+        self._suprimir_ate = time.monotonic() + 4  # a IA tambem vai responder: descarta
+        self._limpar_saida()
+        if acao == "box":
+            r = self.ferr._pedir_box()
+            self.frases.tocar("box_ja" if r.get("ja_estava_pedido") else "box_ok")
+            self._log("[comando] box pedido" + (" (ja estava)" if r.get("ja_estava_pedido") else ""))
+        elif acao == "repete":
+            if self._ultimo_audio:
+                self._suprimir_ate = time.monotonic() + 4
+                for parte in self._ultimo_audio:
+                    self.fila_saida.put_nowait(parte)
+            else:
+                self.frases.tocar("nada_repetir")
+        elif acao == "quieto":
+            self.telemetria.radio_ativo = False
+            self.frases.tocar("quieto")
+            self._log("[comando] radio espontaneo desligado (diga 'pode falar' para voltar)")
+        elif acao == "falar":
+            self.telemetria.radio_ativo = self.cfg.get("radio_espontaneo", True)
+            self.frases.tocar("falar")
+            self._log("[comando] radio espontaneo ligado")
 
     def _fechar_fala(self, quem=None):
+        if quem in (None, "voce"):
+            self._comando_feito = False
         for q in ([quem] if quem else ["voce", "eng"]):
             texto = self._buf[q].strip()
             if texto:
@@ -599,13 +656,18 @@ class Engenheiro:
                     if sc.model_turn:
                         for parte in sc.model_turn.parts:
                             if parte.inline_data and parte.inline_data.data:
+                                if time.monotonic() < self._suprimir_ate:
+                                    continue  # comando rapido ja respondido com frase gravada
                                 self.fila_saida.put_nowait(parte.inline_data.data)
+                                self._audio_atual.append(parte.inline_data.data)
                     if sc.input_transcription and sc.input_transcription.text:
                         self._fala("voce", sc.input_transcription.text)
                     if sc.output_transcription and sc.output_transcription.text:
                         self._fala("eng", sc.output_transcription.text)
                     if sc.turn_complete:
                         self._fechar_fala()
+                        if self._audio_atual:
+                            self._ultimo_audio, self._audio_atual = self._audio_atual, []
                 if msg.tool_call:
                     respostas = []
                     for fc in msg.tool_call.function_calls:
@@ -634,6 +696,12 @@ class Engenheiro:
         self.telemetria.iniciar()
         if self.ptt_ativo:
             self.ptt.iniciar()
+        from spotter import gerar_frases
+        def preparar_frases():
+            gerar_frases(DADOS / "frases", log=self._log)
+            if self.cfg.get("spotter", True):
+                self.spotter.iniciar()
+        threading.Thread(target=preparar_frases, daemon=True).start()
         tarefa_som = asyncio.create_task(self._alto_falante())
         primeira = True
         falhas = 0

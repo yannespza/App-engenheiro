@@ -56,6 +56,19 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
   fixar com `"perda_box_s": 22`), a posição em que você volta, atrás de quem, e a melhor volta para
   parar dentro da janela de combustível.
 
+## Spotter e comandos rápidos (v0.10)
+
+- **Spotter:** avisa "carro à esquerda", "carro à direita", "três lado a lado" e "livre", além de
+  bandeira amarela, amarela dupla, azul e a volta da verde. Usa frases gravadas com a voz pt-BR do
+  Windows (criadas na primeira vez em `%APPDATA%\AMS2 Engenheiro\frases`), então sai na hora.
+  Desliga com `"spotter": false`.
+- **Comandos rápidos:** segure o botão e diga
+  - "box, box": pede o box na hora;
+  - "repete": repete a última fala do engenheiro;
+  - "fica quieto": desliga o rádio espontâneo (ele ainda responde quando você pergunta);
+  - "pode falar": liga de novo.
+  Desliga com `"comandos_rapidos": false`.
+
 ## Menu de box (como as macros funcionam)
 
 As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),

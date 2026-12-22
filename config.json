@@ -54,5 +54,7 @@
   "versao_macros": 2,
   "silencio_inteligente": true,
   "radio_espontaneo": true,
-  "perda_box_s": null
+  "perda_box_s": null,
+  "spotter": true,
+  "comandos_rapidos": true
 }
