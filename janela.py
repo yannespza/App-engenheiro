@@ -168,6 +168,7 @@ class Janela:
         self.ouvindo = lambda: False   # trocado pelo engenheiro (push-to-talk apertado?)
         self.linha_jogo = lambda: ""   # compatibilidade
         self.painel = lambda: None     # trocado pelo engenheiro: dict da Telemetria.painel()
+        self.ler_acerto = lambda: None  # trocado pelo engenheiro
 
         self.raiz = tk.Tk()
         self.raiz.title(f"AMS2 Engenheiro {versao}")
@@ -232,6 +233,7 @@ class Janela:
         estilo = dict(bg=CARD2, fg=TEXTO, activebackground=LINHA, activeforeground=TEXTO,
                       relief="flat", bd=0, padx=14, pady=6, font=self.f["pequeno_b"], cursor="hand2")
         tk.Button(rod, text="Minimizar", command=self.raiz.iconify, **estilo).pack(side="left")
+        tk.Button(rod, text="Ler acerto", command=lambda: self.ler_acerto(), **estilo).pack(side="left", padx=8)
         tk.Button(rod, text="Sair", command=self._fechar, **dict(estilo, bg="#3a1414",
                   activebackground="#5a1c1c")).pack(side="right")
 

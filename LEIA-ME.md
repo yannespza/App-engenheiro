@@ -130,6 +130,23 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
 - **Registro:** `campos.json` guarda quais dados o jogo preenche em cada carro, e o registro da vez
   anterior fica em `engenheiro-anterior.log`.
 
+## Acerto do carro (v0.17)
+
+- **Ler o acerto:** com o carro na garagem, diga "lê meu acerto" (ou clique em **Ler acerto** na janela),
+  abra a tela de ajustes do carro no jogo e passe por todas as abas, parando uns 3 segundos em cada. Ele diz
+  quais abas faltam e guarda os valores por pista e carro em `acertos.json`.
+- **Pedir ajuda:** conte o que sente: "sai de frente no meio de curva lenta", "a traseira escapa quando
+  acelero", "ruim nas zebras", "sem reta". Ele junta o relato, os valores do seu acerto e a telemetria e
+  sugere uma mudança com o valor atual e o novo. Quem muda é você; ele não mexe na tela de acerto.
+- **Conferir se funcionou:** diga "mudei a barra da frente para 4" ou peça para ler de novo. Depois de 3
+  voltas limpas ele compara tempo, travadas e patinadas com antes. Diga se melhorou ou piorou: o que piorou
+  ele não sugere de novo naquele carro e pista.
+- **Se ele leu errado:** diga "a asa traseira é 21". Sem leitura, você também pode falar os valores.
+- **Como a leitura funciona:** o jogo criptografa os arquivos de acerto, então ele olha a tela. Só captura a
+  janela do AMS2, só com o jogo em primeiro plano e só durante os 3 minutos depois do pedido. As imagens vão
+  para o Gemini com a sua chave. Se a captura vier preta, use o jogo em janela sem bordas.
+  `modelos_leitura_acerto` no `config.json` troca os modelos usados.
+
 ## Menu de box (como as macros funcionam)
 
 As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),
@@ -157,5 +174,6 @@ descem até Combustível ou Pneus na página **PIT STOP**, ajustam e fecham pelo
 | `engenheiro.py` | Voz, conversa com o Gemini e ferramentas |
 | `telemetria.py` | Classificação, gaps, combustível, pneus e avisos |
 | `ams2_shm.py` | Leitura da memória compartilhada do jogo |
+| `acerto_carro.py` | Leitura do acerto na tela, sugestões e histórico de mudanças |
 | `teclas.py` | Macros de teclas do menu de box |
 | `config.json` | Modelo, voz, push-to-talk, teclas e macros |

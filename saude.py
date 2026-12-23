@@ -3,7 +3,7 @@
 - Alertas: superaquecimento (agua, oleo, freios), dano novo (asa, motor, suspensao, freio)
   com sugestao de reparo, e desgaste de pneu em degraus.
 - Acerto: junta as temperaturas de pneu (dentro/meio/fora), pressoes, freios e altura da ultima volta
-  e devolve dados + sugestoes para o sintoma que o piloto descreve. O piloto aplica no box.
+  para o acerto_carro.py escolher as sugestoes.
 - Modo economia: meta de litros por volta para chegar ao fim; avisa a cada volta se esta acima.
 - Metas: "tres voltas abaixo de 1:32", "chegar a 1 s do carro da frente em 5 voltas", etc.
 
@@ -23,36 +23,6 @@ def _c(v):
 def _fmt(seg):
     m, s = divmod(seg, 60)
     return f"{int(m)}:{s:06.3f}" if m else f"{s:.3f}"
-
-
-SINTOMAS = {
-    "saindo_de_frente": {
-        "entrada": ["mais asa dianteira (ou menos traseira)", "barra estabilizadora dianteira mais mole",
-                    "distribuicao de freio um pouco mais para tras"],
-        "meio": ["barra dianteira mais mole ou traseira mais dura", "mais camber negativo na frente se o pneu de fora esquenta na borda externa",
-                 "pressao dianteira um pouco menor"],
-        "saida": ["diferencial com menos travamento na aceleracao (power)", "mola traseira mais dura ou altura traseira maior",
-                  "mais asa dianteira"],
-    },
-    "saindo_de_traseira": {
-        "entrada": ["distribuicao de freio mais para frente", "diferencial com mais travamento na desaceleracao (coast)",
-                    "barra traseira mais mole"],
-        "meio": ["barra traseira mais mole ou dianteira mais dura", "mais asa traseira", "pressao traseira um pouco menor"],
-        "saida": ["diferencial com mais travamento na aceleracao (power) ou mais preload", "mola traseira mais mole",
-                  "mais asa traseira", "aceleracao mais progressiva"],
-    },
-    "freio_travando": {
-        "": ["menos pressao de freio", "distribuicao para tras se trava a frente, para frente se trava atras",
-             "dutos de freio mais abertos se a temperatura passa de ~800 graus"],
-    },
-    "sem_velocidade_de_reta": {
-        "": ["menos asa (dianteira e traseira juntas para manter o equilibrio)", "relacao de marcha mais longa se bate o limitador",
-             "altura um pouco menor"],
-    },
-    "carro_quicando": {
-        "": ["altura maior ou molas mais duras", "batente (bump stop) mais macio", "amortecedor de compressao rapida mais mole"],
-    },
-}
 
 
 class Saude:
@@ -175,7 +145,8 @@ class Saude:
             self._checar_metas(tel, d)
 
     # ------------------------------------------------------------ acerto
-    def acerto(self, tel, d, sintoma, fase):
+    def medidas_para_acerto(self, tel, d):
+        """O que a telemetria mostra e serve para decidir o acerto (as sugestoes ficam em acerto_carro)."""
         v = self.ultima_volta
         dados = {}
         if v:
@@ -208,12 +179,9 @@ class Saude:
                 "pneus_frente_vs_tras_c": round(media_f - media_t, 1),
             }
         else:
-            dados = {"obs": "Ainda nao tenho uma volta completa medida; as sugestoes sao gerais."}
+            dados = {"obs": "Ainda nao tenho uma volta completa medida; as sugestoes vem so do relato."}
         dados["medido_na_pista"] = tel.dinamica.para_acerto(d)
-        sug = SINTOMAS.get(sintoma, {})
-        lista = sug.get(fase or "", None) or sug.get("") or sug.get("meio") or []
-        return {"sintoma": sintoma, "fase": fase or "geral", "dados": dados, "sugestoes": lista,
-                "obs": "Se 'o_que_os_dados_apontam' existir, prefira isso as sugestoes gerais. Sugira UMA ou DUAS mudancas por vez, pequenas (um clique). O piloto aplica no box/garagem."}
+        return dados
 
     # ------------------------------------------------------------ economia
     def modo_economia(self, tel, d, ligar, meta=None):

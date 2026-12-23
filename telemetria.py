@@ -3,6 +3,7 @@ combustivel, pneus. Roda em segundo plano e guarda o historico necessario."""
 import threading
 import time
 
+import acerto_carro
 import ams2_shm as shm
 import campos
 import coach
@@ -60,6 +61,7 @@ class Telemetria:
         self.setores = setores.Setores()
         self.dinamica = dinamica.Dinamica()
         self.campos = campos.Campos()
+        self.acertos = acerto_carro.Acertos()
         self.radio_ativo = True
         self.perda_box_padrao = None
         self._thread = None
@@ -113,6 +115,7 @@ class Telemetria:
             self.relatorio.limpar()
             self.setores.limpar()
             self.dinamica.limpar()
+            self.acertos.limpar()
 
         pista = d.mTrackLength or 0
         n = max(0, min(d.mNumParticipants, shm.STORED_PARTICIPANTS_MAX))
@@ -138,7 +141,7 @@ class Telemetria:
             self.coach.atualizar(self, d)
         except Exception as e:  # o coach nunca pode derrubar a telemetria
             print("coach:", e)
-        for nome in ("dinamica", "setores", "campos"):  # dinamica antes da saude: o aviso de dano diz com quem foi
+        for nome in ("dinamica", "setores", "campos", "acertos"):  # dinamica antes da saude: o aviso de dano diz com quem foi
             try:
                 getattr(self, nome).atualizar(self, d, agora)
             except Exception as e:
@@ -455,8 +458,18 @@ class Telemetria:
                 return self._sem_dados()
             return f(self, d, *a)
 
-    def acerto(self, sintoma, fase=None):
-        return self._com_dados(self.saude.acerto, sintoma, fase)
+    def acerto(self, relato="", sintoma=None, fase=None, velocidade=None):
+        def f(_t, d):
+            r = self.acertos.sugerir(self, d, relato, sintoma, fase, velocidade)
+            r["telemetria"] = self.saude.medidas_para_acerto(self, d)
+            return r
+        return self._com_dados(f)
+
+    def acerto_atual(self):
+        return self._com_dados(self.acertos.atual)
+
+    def mudanca_de_acerto(self, acao, args):
+        return self._com_dados(self.acertos.mudanca, acao, args)
 
     def modo_economia(self, ligar, meta=None):
         return self._com_dados(self.saude.modo_economia, ligar, meta)

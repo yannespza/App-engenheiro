@@ -3,3 +3,4 @@ sounddevice
 pydirectinput
 keyboard
 pygame-ce
+pillow

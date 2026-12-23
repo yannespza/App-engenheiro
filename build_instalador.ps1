@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw "Falha ao instalar bibliotecas." }
 & $vpy -m PyInstaller --noconfirm --clean --onedir --windowed --name $nome `
     --add-data "config.json;." `
     --collect-all sounddevice --collect-all google.genai `
-    --hidden-import pydirectinput --hidden-import keyboard --hidden-import pygame `
+    --hidden-import pydirectinput --hidden-import keyboard --hidden-import pygame --hidden-import PIL.ImageGrab `
     engenheiro.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller falhou." }
 
