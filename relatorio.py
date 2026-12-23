@@ -107,6 +107,7 @@ class Relatorio:
                 momentos.append({"volta": v["volta"], "de": ant, "para": v["pos"], "box": bool(v["box"])})
             ant = v["pos"]
         r["mudancas_de_posicao"] = momentos[-12:]
+        r["pilotagem"] = tel.dinamica.para_relatorio()
         r["ganhou_posicoes"] = (self.pos_largada - p.mRacePosition) if self.pos_largada else None
         return r
 
@@ -149,7 +150,8 @@ def _html(r, voltas):
     cards = [("Largou", f"P{r['largou']}" if r["largou"] else "-"), ("Terminou", f"P{r['terminou']} de {r['carros']}"),
              ("Posições", ganho_txt), ("Melhor volta", r["melhor_volta"]), ("Média", r["media"]),
              ("Regularidade", f"±{r['regularidade_s']} s" if r["regularidade_s"] is not None else "-"),
-             ("Paradas", str(r["paradas"])), ("Voltas inválidas", str(r["voltas_invalidas"]))]
+             ("Paradas", str(r["paradas"])), ("Voltas inválidas", str(r["voltas_invalidas"])),
+             ("Toques", str(r["pilotagem"]["toques"])), ("Saídas de pista", str(r["pilotagem"]["saidas_de_pista"]))]
     return f"""<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Relatório · {e(r['pista'])}</title>
 <style>body{{background:#0e1014;color:#eef0f3;font-family:Bahnschrift,"Segoe UI",system-ui,sans-serif;max-width:900px;margin:auto;padding:24px}}

@@ -125,7 +125,9 @@ class Saude:
             grave = atual["asa"] >= 0.25 or atual["suspensao"] >= 0.2 or atual["motor"] >= 0.3
             conselho = ("Vale considerar parar para reparar: confira com a estrategia quanto perde." if grave
                         else "Da para seguir, fique de olho no equilibrio.")
-            tel.eventos.append(f"[dano] Dano novo: {partes}. {conselho}")
+            quem = tel.dinamica.ultimo_toque()
+            com = f" no toque com {quem}" if quem else ""
+            tel.eventos.append(f"[dano] Dano novo{com}: {partes}. {conselho}")
         else:
             # guarda o maior ja visto (reparo no box zera)
             self.danos = {k: (v if v < self.danos[k] - 0.05 else max(v, self.danos[k])) for k, v in atual.items()}
@@ -202,15 +204,16 @@ class Saude:
                 "pneus_ultima_volta": pneus,
                 "freios_media_c": {"frente": round(fr), "tras": round(tr)},
                 "freios_pico_c": dict(zip(POS, v["freio_max"])),
-                "altura_mm": dict(zip(POS, [round(x * 1000) for x in v["altura"]])),
+                "altura_mm": dict(zip(POS, [round(x * 10) for x in v["altura"]])),
                 "pneus_frente_vs_tras_c": round(media_f - media_t, 1),
             }
         else:
             dados = {"obs": "Ainda nao tenho uma volta completa medida; as sugestoes sao gerais."}
+        dados["medido_na_pista"] = tel.dinamica.para_acerto(d)
         sug = SINTOMAS.get(sintoma, {})
         lista = sug.get(fase or "", None) or sug.get("") or sug.get("meio") or []
         return {"sintoma": sintoma, "fase": fase or "geral", "dados": dados, "sugestoes": lista,
-                "obs": "Sugira UMA ou DUAS mudancas por vez, pequenas (um clique). O piloto aplica no box/garagem."}
+                "obs": "Se 'o_que_os_dados_apontam' existir, prefira isso as sugestoes gerais. Sugira UMA ou DUAS mudancas por vez, pequenas (um clique). O piloto aplica no box/garagem."}
 
     # ------------------------------------------------------------ economia
     def modo_economia(self, tel, d, ligar, meta=None):

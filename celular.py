@@ -37,6 +37,7 @@ header .sub{font-size:12px;color:var(--apagado)}
 .pneus{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
 .pneu{background:var(--card2);border-radius:10px;padding:6px;text-align:center}
 .pneu b{font-size:18px}.pneu span{display:block;font-size:11px;color:var(--apagado)}
+.setor{display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
 .largo{grid-column:1/-1}
 #radio{font-size:13px;line-height:1.45;max-height:30vh;overflow:auto}
 #radio p{margin-top:4px}#radio .voce{color:var(--azul)}#radio .eng{color:var(--texto)}#radio .aviso{color:var(--amarelo)}
@@ -51,8 +52,8 @@ header .sub{font-size:12px;color:var(--apagado)}
  <div class="card"><div class="rot">Volta</div><div class="grande" id="volta">-</div><div class="peq" id="restam"></div><div class="bar"><i id="bvolta" style="width:0"></i></div></div>
  <div class="card"><div class="rot">Última volta</div><div class="medio" id="ult">-</div><div class="peq" id="melhor"></div></div>
  <div class="card"><div class="rot">Combustível</div><div class="medio" id="fuel">-</div><div class="peq" id="fuelv"></div><div class="bar"><i id="bfuel" style="width:0"></i></div></div>
- <div class="card"><div class="rot">Carro da frente</div><div class="medio" id="gf">-</div><div class="peq" id="nf"></div></div>
- <div class="card"><div class="rot">Carro de trás</div><div class="medio" id="gt">-</div><div class="peq" id="nt"></div></div>
+ <div class="card"><div class="rot">Carro da frente</div><div class="medio" id="gf">-</div><div class="peq" id="nf"></div><div class="setor" id="sf"></div></div>
+ <div class="card"><div class="rot">Carro de trás</div><div class="medio" id="gt">-</div><div class="peq" id="nt"></div><div class="setor" id="st"></div></div>
  <div class="card largo"><div class="rot">Pneus — desgaste e temperatura</div><div class="pneus" id="pneus"></div></div>
  <div class="card largo"><div class="rot">Rádio</div><div id="radio"></div></div>
 </div>
@@ -63,6 +64,8 @@ branca_ultima_volta:["ÚLTIMA VOLTA","#eef0f3"]};
 const $=id=>document.getElementById(id);
 function corDesg(w){return w<50?"#30d158":w<75?"#ffd60a":"#ff3b30"}
 function gap(g){return g==null?"-":(g>=0?"+":"")+g.toFixed(1)+" s"}
+function setores(id,r){$(id).innerHTML=((r&&r.setores)||[]).map((x,i)=>`<span style="color:${x<=-.05?"#30d158":x>=.05?"#ff3b30":"#8b93a1"}">S${i+1} ${x>=0?"+":"\u2212"}${Math.abs(x).toFixed(1)}</span>`).join("")}
+function rival(r){return r?"P"+r.pos+" "+r.nome+(r.punicao?" · "+r.punicao:""):""}
 let ultimoRadio=-1;
 async function tick(){
  try{
@@ -82,13 +85,14 @@ async function tick(){
    const fp=Math.max(0,Math.min(1,p.fuel_pct||0));$("bfuel").style.width=(fp*100)+"%";
    $("bfuel").style.background=fp<.15?"#ff3b30":fp<.3?"#ffd60a":"#30d158";
    $("gf").textContent=(p.frente&&p.frente.gap!=null)?"\u2212"+Math.abs(p.frente.gap).toFixed(1)+" s":"-";
-   $("nf").textContent=p.frente?("P"+p.frente.pos+" "+p.frente.nome):"";
-   $("gt").textContent=p.tras?gap(p.tras.gap):"-";$("nt").textContent=p.tras?("P"+p.tras.pos+" "+p.tras.nome):"";
+   $("nf").textContent=rival(p.frente);setores("sf",p.frente);setores("st",p.tras);
+   $("gt").textContent=p.tras?gap(p.tras.gap):"-";$("nt").textContent=rival(p.tras);
    $("gt").style.color=(p.tras&&p.tras.gap!=null&&p.tras.gap<1)?"#ff3b30":"#eef0f3";
    const nomes=["DE","DD","TE","TD"];
    $("pneus").innerHTML=(p.desgaste||[]).map((w,i)=>`<div class="pneu"><b style="color:${corDesg(w)}">${w}%</b><span>${nomes[i]} · ${p.temp_pneus[i]}°</span></div>`).join("");
    let f=$("faixa"),b=BAND[p.bandeira];
    if(b&&p.bandeira!=="verde"){f.style.display="block";f.textContent="BANDEIRA "+b[0];f.style.background=b[1]}
+   else if(p.punicao){f.style.display="block";f.textContent="PUNIÇÃO: "+p.punicao.toUpperCase();f.style.background="#ff9f0a"}
    else if(p.box_pedido||(p.box&&p.box!=="nenhum")){f.style.display="block";f.textContent=p.box_pedido?"BOX PEDIDO":"BOX";f.style.background="#ff9f0a"}
    else f.style.display="none";
   }

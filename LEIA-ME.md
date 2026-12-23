@@ -114,6 +114,22 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
   perguntar se libera o programa na rede: escolha só "Redes privadas". Desliga com
   `"painel_celular": false`.
 
+## Setores, punições e pilotagem (v0.16)
+
+- **Setores:** compara os seus setores com os do carro da frente e de trás (média das últimas voltas
+  limpas) e avisa onde atacar ou defender. Na janela e no celular, verde é onde você ganha e vermelho
+  onde perde. Pergunte "onde eu ataco ele?" ou "qual minha volta ideal?".
+- **Punições e bandeiras:** avisa drive-through e stop-and-go, seus e dos rivais próximos, o motivo da
+  amarela, quem está parado à frente e a amarela geral.
+- **Pilotagem:** roda travando ou patinando sempre no mesmo lugar, saída de pista, correções de
+  traseira, toques (com quem e se deu dano), limitador, ponto de troca de marcha, embreagem e análise
+  da largada. Pergunte "como tá minha pilotagem?" ou "como foi minha largada?".
+- **Acerto com dados:** as sugestões agora usam ABS, controle de tração, asas, forças G, altura mínima
+  e curso da suspensão medidos na pista.
+- **Vento:** avisa quando ele muda. O jogo não diz se é contra ou a favor.
+- **Registro:** `campos.json` guarda quais dados o jogo preenche em cada carro, e o registro da vez
+  anterior fica em `engenheiro-anterior.log`.
+
 ## Menu de box (como as macros funcionam)
 
 As macros foram calibradas no seu AMS2. Elas apertam `E` (abre o menu na última página usada),

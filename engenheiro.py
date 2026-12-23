@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.15"
+VERSAO = "0.16"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import saude  # noqa: E402
@@ -64,6 +64,12 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
   Diga que a perda no box e estimada se 'perda_no_box_origem' for 'estimada'.
 - coach: onde o piloto perde tempo. Fale o pior trecho (pela % da volta ou km) e o motivo, numa frase.
 - treino_guiado: so em treino livre. Ofereca quando receber o aviso [treino]; inicie so se ele aceitar.
+- comparar_setores: em que setor ele ganha ou perde para o carro da frente, de tras, lider ou uma posicao, e a
+  volta ideal. Use para "onde eu ataco?", "onde ele e mais rapido?", "qual meu pior setor?".
+- bandeiras_e_punicoes: motivo da bandeira, quem tem drive-through ou stop-and-go, carro parado a frente.
+- pilotagem: rodas travando, patinadas, saidas de pista, toques, ponto de troca de marcha, embreagem e a largada.
+- clima: chuva, temperaturas e vento. Nunca diga que o vento e contra ou a favor como certeza.
+- estado_do_carro tambem traz os ajustes atuais (ABS, controle de tracao, asas, freio na frente).
 - acerto: quando o piloto disser "saindo de frente", "saindo de traseira", "travando freio", "sem reta",
   "quicando". Pergunte a fase da curva (entrada, meio, saida) se ele nao disse e for frente/traseira.
   Recomende uma ou duas mudancas pequenas, usando os dados (camber, pressao) quando apontarem algo.
@@ -77,6 +83,7 @@ Avisos [reacao] (rodada, batida, fim de corrida) e ganho/perda de posicao: reaja
 uma frase. Aviso [memoria] de recorde pessoal: comemore.
 Avisos [carro], [dano], [pneu], [economia] e [meta] tambem chegam sozinhos. Em [dano] grave, use estrategia
 para dizer quanto perde parando.
+Avisos [setor], [punicao], [bandeira], [toque], [pilotagem], [cambio], [largada] e [vento] tambem chegam sozinhos.
 Avisos [coach], [quali] e [treino] chegam sozinhos: transforme em uma frase de radio natural.
 Na classificacao fale pouco: temperatura do pneu na volta de saida, trafego antes de abrir a volta, distancia para a pole.
 Gaps em segundos: 'gap_frente_s' e o atraso do carro para o carro logo a frente.
@@ -206,6 +213,14 @@ def declarar_ferramentas():
           "desgaste do pneu e a melhor volta para parar."),
         f("coach", "Compara a ultima volta limpa com a melhor: em que trecho da pista perdeu mais tempo e por que "
           "(freou antes, mais lento no apice, acelerou mais tarde), e a consistencia."),
+        f("comparar_setores", "Compara os seus setores com os de um rival (media das ultimas voltas limpas) e com os "
+          "melhores da sessao; traz tambem a sua volta ideal.",
+          {"referencia": {"type": "string", "enum": ["frente", "tras", "lider", "posicao"]},
+           "posicao": {"type": "integer", "description": "usar com referencia=posicao"}}, ["referencia"]),
+        f("bandeiras_e_punicoes", "Motivo da bandeira atual, punicoes suas e dos rivais, carro parado a frente, amarela geral."),
+        f("pilotagem", "Erros e habitos ao volante nas ultimas voltas: rodas travando, patinadas, correcoes de traseira, "
+          "saidas de pista, toques, trocas de marcha, embreagem e analise da largada."),
+        f("clima", "Chuva, temperatura do ar e da pista, vento e velocidade final das ultimas voltas."),
         f("acerto", "Sugestao de acerto para um problema que o piloto descreve, com as temperaturas de pneu "
           "(dentro/meio/fora), pressoes, freios e altura da ultima volta.",
           {"sintoma": {"type": "string", "enum": list(saude.SINTOMAS)},
@@ -452,6 +467,15 @@ class Ferramentas:
             return self.t.estrategia()
         if nome == "coach":
             return self.t.analise_volta()
+        if nome == "comparar_setores":
+            pos = args.get("posicao")
+            return self.t.comparar_setores(args.get("referencia", "frente"), int(pos) if pos else None)
+        if nome == "bandeiras_e_punicoes":
+            return self.t.bandeiras_e_punicoes()
+        if nome == "pilotagem":
+            return self.t.pilotagem()
+        if nome == "clima":
+            return self.t.clima()
         if nome == "acerto":
             return self.t.acerto(args.get("sintoma", ""), args.get("fase"))
         if nome == "modo_economia":
@@ -558,6 +582,8 @@ class Engenheiro:
         import relatorio
         self.telemetria.memoria = memoria.Memoria(DADOS / "memoria.json")
         self.telemetria.relatorio = relatorio.Relatorio(DADOS / "relatorios")
+        import campos
+        self.telemetria.campos = campos.Campos(DADOS / "campos.json")
         self.celular = None
         if cfg.get("painel_celular", True):
             import celular
@@ -784,10 +810,13 @@ class Engenheiro:
             await asyncio.sleep(2)
             if not self.cfg.get("avisos_automaticos", True):
                 continue
-            for ev in self.telemetria.pegar_eventos():
+            evs = self.telemetria.pegar_eventos()
+            for ev in evs:
                 self._log(f"[aviso] {ev}")
+            if evs:  # o que chegou junto vai junto: uma fala so, em vez de uma por aviso
+                texto = "\n".join(f"[AVISO] {ev}" for ev in evs)
                 await sessao.send_client_content(
-                    turns=types.Content(role="user", parts=[types.Part(text=f"[AVISO] {ev}")]),
+                    turns=types.Content(role="user", parts=[types.Part(text=texto)]),
                     turn_complete=True)
 
     async def rodar(self):
@@ -1020,6 +1049,10 @@ def modo_janela(cfg):
     """Modo normal: janela com status, minimiza depois de conectar."""
     if EMPACOTADO and sys.stdout is None:
         DADOS.mkdir(parents=True, exist_ok=True)
+        try:  # guarda o registro da vez anterior
+            (DADOS / "engenheiro.log").replace(DADOS / "engenheiro-anterior.log")
+        except OSError:
+            pass
         sys.stdout = open(DADOS / "engenheiro.log", "w", buffering=1, encoding="utf-8", errors="replace")
         sys.stderr = sys.stdout
     procurar_atualizacao(cfg)

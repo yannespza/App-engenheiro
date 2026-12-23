@@ -4,11 +4,14 @@ import threading
 import time
 
 import ams2_shm as shm
+import campos
 import coach
 import corrida
+import dinamica
 import memoria
 import relatorio
 import saude
+import setores
 
 N_PONTOS_GAP = 100  # marcas por volta usadas para medir gaps entre carros
 
@@ -33,7 +36,7 @@ def _tempo_restante_s(d):
 
 
 class Telemetria:
-    def __init__(self, intervalo=0.1):
+    def __init__(self, intervalo=0.05):
         self.leitor = shm.AMS2Reader()
         self.intervalo = intervalo
         self.lock = threading.Lock()
@@ -54,6 +57,9 @@ class Telemetria:
         self.saude = saude.Saude()
         self.memoria = memoria.Memoria()
         self.relatorio = relatorio.Relatorio()
+        self.setores = setores.Setores()
+        self.dinamica = dinamica.Dinamica()
+        self.campos = campos.Campos()
         self.radio_ativo = True
         self.perda_box_padrao = None
         self._thread = None
@@ -105,6 +111,8 @@ class Telemetria:
             self.saude.limpar()
             self.memoria.limpar()
             self.relatorio.limpar()
+            self.setores.limpar()
+            self.dinamica.limpar()
 
         pista = d.mTrackLength or 0
         n = max(0, min(d.mNumParticipants, shm.STORED_PARTICIPANTS_MAX))
@@ -130,6 +138,11 @@ class Telemetria:
             self.coach.atualizar(self, d)
         except Exception as e:  # o coach nunca pode derrubar a telemetria
             print("coach:", e)
+        for nome in ("dinamica", "setores", "campos"):  # dinamica antes da saude: o aviso de dano diz com quem foi
+            try:
+                getattr(self, nome).atualizar(self, d, agora)
+            except Exception as e:
+                print(f"{nome}:", e)
         try:
             self.saude.atualizar(self, d, agora)
         except Exception as e:
@@ -352,7 +365,7 @@ class Telemetria:
                 "dano_motor_pct": round(d.mEngineDamage * 100, 1),
                 "temp_agua_c": round(d.mWaterTempCelsius, 1),
                 "temp_oleo_c": round(d.mOilTempCelsius, 1),
-                "balanco_freio": round(d.mBrakeBias, 3),
+                "ajustes": self.dinamica.ajustes(d),
                 **self._combustivel(d),
             }
 
@@ -457,6 +470,18 @@ class Telemetria:
     def memoria_piloto(self):
         return self._com_dados(self.memoria.consulta)
 
+    def comparar_setores(self, referencia="frente", posicao=None):
+        return self._com_dados(self.setores.consulta, referencia, posicao)
+
+    def bandeiras_e_punicoes(self):
+        return self._com_dados(self.setores.situacao)
+
+    def pilotagem(self):
+        return self._com_dados(lambda _t, d: self.dinamica.consulta(d))
+
+    def clima(self):
+        return self._com_dados(lambda _t, d: self.dinamica.clima(d))
+
     def relatorio_corrida(self):
         return self._com_dados(self.relatorio.consulta)
 
@@ -482,16 +507,20 @@ class Telemetria:
             carros = self._carros(d)
             eu = next((c for c in carros if c["e_voce"]), None)
             k = carros.index(eu) if eu else None
-            frente = tras = None
+            frente = tras = c_f = c_t = None
             if eu is not None:
                 if k > 0:
-                    f = carros[k - 1]
+                    f = c_f = carros[k - 1]
                     frente = {"nome": f["piloto"], "pos": f["posicao"],
                               "gap": self._gap_entre(eu["piloto"], f["piloto"])}
                 if k + 1 < len(carros):
-                    t = carros[k + 1]
+                    t = c_t = carros[k + 1]
                     tras = {"nome": t["piloto"], "pos": t["posicao"],
                             "gap": self._gap_entre(t["piloto"], eu["piloto"])}
+            for r, rival in ((frente, c_f), (tras, c_t)):
+                if r:
+                    r["setores"] = self.setores.delta(eu["piloto"], r["nome"])[0]
+                    r["punicao"] = setores.PUNICOES.get(d.mPitSchedules[rival["idx"]])
             c = self._combustivel(d)
             temps = []
             for t in range(shm.TYRE_MAX):
@@ -512,6 +541,7 @@ class Telemetria:
                 "bandeira": shm.nome_enum(shm.FLAG_COLOURS, d.mHighestFlagColour),
                 "box": shm.nome_enum(shm.PIT_MODES, d.mPitMode),
                 "box_pedido": d.mPitSchedule == 1,
+                "punicao": setores.PUNICOES.get(d.mPitSchedule),
                 "chuva": d.mRainDensity,
             }
 

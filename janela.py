@@ -148,8 +148,15 @@ class CardRival(Card):
         gap = d.get("gap")
         txt = "…" if gap is None else (f"-{gap:.1f}s" if d.get("lado") == "frente" else f"+{gap:.1f}s")
         self.create_text(16, 34, text=txt, anchor="nw", fill=d.get("cor", TEXTO), font=self.f["grande"])
-        self.create_text(16, h - 14, text=f"P{d.get('pos')}  {d['nome']}", anchor="sw", fill=APAGADO,
+        self.create_text(16, h - 12, text=f"P{d.get('pos')}  {d['nome']}", anchor="sw", fill=APAGADO,
                          font=self.f["pequeno"])
+        if d.get("punicao"):
+            self.create_text(w - 12, 16, text="PUNIDO", anchor="ne", fill=LARANJA, font=self.f["rotulo"])
+        # setores contra ele: verde = voce ganha, vermelho = voce perde
+        for i, x in enumerate(d.get("setores") or []):
+            cor = VERDE if x <= -0.05 else (ACENTO if x >= 0.05 else APAGADO)
+            self.create_text(16 + i * (w - 28) / 3, h - 31, text=f"S{i + 1} {x:+.1f}", anchor="sw", fill=cor,
+                             font=self.f["rotulo"])
 
 
 class Janela:
@@ -351,6 +358,8 @@ class Janela:
             cor = BANDEIRAS[band]
             self.faixa.config(text=f"BANDEIRA {NOME_BANDEIRA[band]}", bg=cor,
                               fg=BG if cor in (AMARELO, TEXTO, VERDE, LARANJA) else TEXTO)
+        elif p.get("punicao"):
+            self.faixa.config(text=f"PUNIÇÃO  ·  {p['punicao'].upper()}", bg=LARANJA, fg=BG)
         elif p.get("box_pedido"):
             self.faixa.config(text="BOX PEDIDO  ·  entra no fim desta volta", bg=ACENTO, fg=TEXTO)
         elif (p.get("chuva") or 0) > 0.08:

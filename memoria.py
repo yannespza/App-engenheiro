@@ -160,7 +160,9 @@ class Memoria:
     # ------------------------------------------------------------ reacoes
     def _reacoes(self, tel, d, agora):
         v = d.mSpeed
-        ant, self.vel_ant = self.vel_ant, (v, agora)
+        ant = self.vel_ant
+        if ant is None or agora - ant[1] >= 0.095:  # compara com ~0,1 s atras, seja qual for o ritmo de leitura
+            self.vel_ant = (v, agora)
         if d.mPitMode != 0 or d.mRaceState != CORRENDO or agora - self.ult_reacao < 20:
             return
         yaw = abs(d.mAngularVelocity[1])
