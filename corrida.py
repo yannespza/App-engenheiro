@@ -33,6 +33,10 @@ class Historico:
         self.stint_inicio = 0   # volta do jogador em que o stint atual comecou
         self.voltas_jog = []    # [(n, tempo, teve_box)] do jogador
         self.chuva = 0.0
+        self.chuva_t = None
+        self.chuva_estado = None
+        self.chuva_cand = None
+        self.chuva_avisos = {}
         self.pos_jog = None
         self.t_pos = 0.0
         self.avisados = set()
@@ -122,14 +126,35 @@ class Historico:
                 self.stint_inicio = volta_n
             self._por_volta(tel, d, j, volta_n, corrida)
         # chuva
+        # A densidade de chuva do AMS2 oscila muito numa chuva fraca (sobe e desce a cada segundo).
+        # Usa media movel (~20 s) + estado que precisa se manter 45 s + no maximo um aviso igual a cada 10 min.
         chuva = d.mRainDensity
-        if chuva >= 0.08 and self.chuva < 0.08:
-            eventos.append(("chuva_comecou", chuva))
-        elif chuva >= 0.4 and self.chuva < 0.4:
-            eventos.append(("chuva_forte", chuva))
-        elif chuva < 0.03 and self.chuva >= 0.08:
-            eventos.append(("chuva_parou", chuva))
-        self.chuva = chuva
+        dt = min(1.0, max(0.0, agora - self.chuva_t)) if self.chuva_t else 0.0
+        self.chuva_t = agora
+        self.chuva = chuva if self.chuva_estado is None else self.chuva + (chuva - self.chuva) * min(1.0, dt / 20.0)
+        m = self.chuva
+        est = self.chuva_estado or "seco"
+        if est == "seco":
+            novo = "forte" if m >= 0.4 else ("chuva" if m >= 0.06 else "seco")
+        elif est == "chuva":
+            novo = "forte" if m >= 0.45 else ("seco" if m < 0.02 else "chuva")
+        else:
+            novo = "seco" if m < 0.02 else ("chuva" if m < 0.3 else "forte")
+        if self.chuva_estado is None:
+            self.chuva_estado = novo  # estado inicial: nao avisa
+        elif novo == est:
+            self.chuva_cand = None
+        else:
+            if not self.chuva_cand or self.chuva_cand[0] != novo:
+                self.chuva_cand = (novo, agora)
+            elif agora - self.chuva_cand[1] >= 45:
+                self.chuva_estado, self.chuva_cand = novo, None
+                tipo = {"seco": "chuva_parou", "chuva": "chuva_comecou", "forte": "chuva_forte"}[novo]
+                if novo == "chuva" and est == "forte":
+                    tipo = None  # so diminuiu; nao avisa
+                if tipo and agora - self.chuva_avisos.get(tipo, -1e9) >= 600:
+                    self.chuva_avisos[tipo] = agora
+                    eventos.append((tipo, m))
         # posicao (corrida, depois da 1a volta, com 8 s de folga para nao narrar briga)
         pos = p.mRacePosition
         if self.pos_jog is None:

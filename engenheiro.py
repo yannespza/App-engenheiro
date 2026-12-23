@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.14"
+VERSAO = "0.15"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import saude  # noqa: E402
@@ -572,8 +572,7 @@ class Engenheiro:
             self.celular.falar(texto, tag)
         if self.ui:
             self.ui.escrever(texto, tag)
-        else:
-            print(texto)
+        print(texto, flush=True)  # na janela, vai para o engenheiro.log
 
     def _status(self, estado, texto):
         if self.celular:
