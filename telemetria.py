@@ -37,6 +37,11 @@ def _tempo_restante_s(d):
     return v / 1000.0 if v > 36000 else v
 
 
+def _bar(p):
+    """O AMS2 manda a pressao em kPa (158 = 1,58 bar), embora o arquivo oficial diga PSI."""
+    return round(p / 100 if p > 60 else p * 0.0689476, 2)
+
+
 class Telemetria:
     def __init__(self, intervalo=0.05):
         self.leitor = shm.AMS2Reader()
@@ -361,7 +366,7 @@ class Telemetria:
                 pneus[shm.TYRES[t]] = {
                     "desgaste_pct": round(d.mTyreWear[t] * 100, 1),
                     "temp_banda_c": round(d.mTyreTreadTemp[t] - 273.15, 1) if d.mTyreTreadTemp[t] > 100 else round(d.mTyreTemp[t], 1),
-                    "pressao_psi": round(d.mAirPressure[t], 1),
+                    "pressao_bar": _bar(d.mAirPressure[t]),
                     "temp_freio_c": round(d.mBrakeTempCelsius[t], 0),
                     "dano_freio_pct": round(d.mBrakeDamage[t] * 100, 1),
                     "dano_suspensao_pct": round(d.mSuspensionDamage[t] * 100, 1),
@@ -573,7 +578,7 @@ class Telemetria:
                 "desgaste": [round(x * 100) for x in d.mTyreWear], "temp_pneus": temps,
                 "bandeira": shm.nome_enum(shm.FLAG_COLOURS, d.mHighestFlagColour),
                 "box": shm.nome_enum(shm.PIT_MODES, d.mPitMode),
-                "box_pedido": d.mPitSchedule == 1,
+                "box_pedido": d.mPitSchedule in shm.BOX_PEDIDO,
                 "punicao": setores.PUNICOES.get(d.mPitSchedule),
                 "chuva": d.mRainDensity,
             }

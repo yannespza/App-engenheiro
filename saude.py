@@ -172,7 +172,7 @@ class Saude:
                 elif bordas - meio > 4:
                     obs.append("pressao baixa (bordas mais quentes)")
                 pneus[POS[t]] = {"dentro_c": round(dentro), "meio_c": round(meio), "fora_c": round(fora),
-                                 "pressao": round(v["press"][t], 1), "obs": obs}
+                                 "pressao_bar": round(v["press"][t] / 100, 2) if v["press"][t] > 60 else round(v["press"][t] * .0689476, 2), "obs": obs}
             fr = (v["freio"][0] + v["freio"][1]) / 2
             tr = (v["freio"][2] + v["freio"][3]) / 2
             media_f = sum(v["meio"][:2]) / 2

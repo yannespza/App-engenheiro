@@ -1,7 +1,7 @@
 ﻿; Instalador do AMS2 Engenheiro (Inno Setup 6). Gerado por build_instalador.ps1.
 #define AppName "AMS2 Engenheiro"
 #ifndef AppVersion
-#define AppVersion "0.18"
+#define AppVersion "0.19"
 #endif
 
 [Setup]

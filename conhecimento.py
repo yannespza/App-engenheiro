@@ -124,7 +124,7 @@ def alvo(sintoma, fase=None, velocidade=None):
         "raspando_no_chao": {"folga_f": 1.1, "folga_t": 1.1}, "quicando": {"quica": -1.3, "absorve": .5},
         "ruim_nas_zebras": {"absorve": 1.5}, "lento_para_responder": {"resposta": 1.3, "entrada": .5},
         "nervoso_demais": {"resposta": -.6, "freada": .7, "entrada": -.7, "saida": -.6},
-        "batendo_no_limitador": {"fim_de_reta": 1},
+        "batendo_no_limitador": {"fim_de_reta": 1}, "marchas_longas_demais": {"aceleracao": 1},
     }
     if sintoma == "saindo_de_frente":
         return giro(1)
@@ -134,7 +134,7 @@ def alvo(sintoma, fase=None, velocidade=None):
 
 
 SINTOMAS = ("saindo_de_frente", "saindo_de_traseira", "patinando_na_saida", "travando_a_frente", "travando_a_traseira",
-            "instavel_na_freada", "freando_pouco", "sem_velocidade_de_reta", "batendo_no_limitador", "raspando_no_chao",
+            "instavel_na_freada", "freando_pouco", "sem_velocidade_de_reta", "batendo_no_limitador", "marchas_longas_demais", "raspando_no_chao",
             "quicando", "ruim_nas_zebras", "lento_para_responder", "nervoso_demais", "pneu_frio", "pneu_superaquecendo",
             "chuva")
 

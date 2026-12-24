@@ -62,7 +62,7 @@ def _analise_trecho(minha, ref):
     motivos = []
     f_m = next((x[0] for x in minha if x[3] > 0.25), None)
     f_r = next((x[0] for x in ref if x[3] > 0.25), None)
-    if f_m is not None and f_r is not None and f_r - f_m > 8:
+    if f_m is not None and f_r is not None and 8 < f_r - f_m <= 60:   # mais que isso e outra freada, nao a mesma mais cedo
         motivos.append(f"freou uns {f_r - f_m:.0f} m antes")
     vmin_m = min(x[2] for x in minha)
     vmin_r = min(x[2] for x in ref)

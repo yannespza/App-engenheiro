@@ -460,7 +460,7 @@ class Mao:
     def ajustar(self, linha, destino, esperado=None):
         """Leva o ajuste ate o numero de destino. Devolve (antes, depois, destino) lidos na tela.
         Se a tela nao mostra o valor esperado (acerto trocado), aplica a mesma diferenca sobre o que esta la."""
-        self._primeiro = None
+        self._primeiro, self.no_limite = None, False
         antes = texto = self._primeiro = self._firme(linha)
         v = ac._numero(texto)
         if v is not None and esperado is not None and abs(v - esperado) > 1e-6:
@@ -480,7 +480,9 @@ class Mao:
                 raise Parou(f"perdi a leitura de {linha.nome}")
             if novo == v:
                 parado += 1
-                if parado >= 3:
+                if parado == 2 and passo is None:
+                    inverte = -inverte      # nunca respondeu: pode estar na ponta da lista com a seta invertida
+                elif parado >= (3 if passo else 4):
                     break       # chegou no limite do jogo, ou o ajuste nao muda
                 continue
             parado = 0
@@ -490,10 +492,19 @@ class Mao:
                 passo = abs(novo - v)
             elif abs(novo - v) < (passo or 1e9) * .99:
                 passo = abs(novo - v)
-            if passo and n == 1 and abs(destino - novo) >= abs(destino - v):
-                v = novo
-                break           # o passo do jogo nao cai no numero exato: ja passou pelo mais perto
+            # o passo do jogo nao cai no numero exato: fica no mais perto. Clique para o lado contrario (seta
+            # invertida, como na distribuicao de freio e na marcha final) nao conta: volta e segue.
+            passou = n == 1 and (destino - v) * (destino - novo) <= 0
+            if passou and abs(destino - novo) > abs(destino - v) + 1e-6:
+                self._clicar_seta(linha, -sentido * inverte)
+                texto = self._firme(linha)
+                novo = ac._numero(texto)
+                if novo is None:
+                    raise Parou(f"perdi a leitura de {linha.nome}")
             v = novo
+            if passou:
+                break
+        self.no_limite = parado > 0
         return antes, texto, destino
 
     # -------------------------------------------------------- pacote
@@ -526,8 +537,14 @@ class Mao:
                         raise
                     a, d = ac._numero(antes), ac._numero(depois)
                     f = {**m, "antes": antes, "depois": depois, "ok": a != d or abs(d - destino) < 1e-6}
-                    if abs(d - destino) > max(1e-6, abs(destino - a) * .34):
-                        f["obs"] = "parou no limite do jogo" if f["ok"] else "o valor nao mudou"
+                    if not f["ok"]:
+                        f["obs"] = "o valor nao mudou"
+                    elif self.no_limite:
+                        f["obs"] = "parou no limite do jogo"
+                    elif abs(d - destino) > max(1e-6, abs(destino - a) * .34):
+                        f["obs"] = f"queria {destino:g}, ficou no mais perto que o jogo tem"
+                    if (d - a) * (destino - a) < 0:     # nunca deveria acontecer: conta a verdade
+                        f["obs"] = f"ATENCAO: foi para o lado contrario, queria {destino:g}"
                     feitas.append(f)
                     if par:
                         lados[par] = f

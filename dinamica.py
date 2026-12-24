@@ -37,7 +37,7 @@ def _nova_volta():
     return {"trav": [], "pat": [], "fora": [], "contra": [], "abs": 0.0, "freando": 0.0, "tcs": 0.0,
             "acelerando": 0.0, "tempo": 0.0, "limitador": 0.0, "limitador_ultima": 0.0, "glat": 0.0,
             "gfreio": 0.0, "gacel": 0.0, "alt_min": [None] * 4, "curso": [[None, None] for _ in range(4)],
-            "vmax": 0.0, "trocas": [], "giro_red": 0, "box": False}
+            "vmax": 0.0, "marcha_vmax": 0, "giro_vmax": 0.0, "trocas": [], "giro_red": 0, "box": False}
 
 
 class Dinamica:
@@ -249,6 +249,7 @@ class Dinamica:
             v["gacel"] = max(v["gacel"], lon)
         if d.mSpeed > v["vmax"]:
             v["vmax"] = d.mSpeed
+            v["marcha_vmax"], v["giro_vmax"] = d.mGear, d.mRpm / d.mMaxRPM if d.mMaxRPM > 0 else 0.0
             if d.mSpeed > 30:
                 self.dir_reta = math.atan2(d.mWorldVelocity[2], d.mWorldVelocity[0])
         for r in range(4):
@@ -294,12 +295,14 @@ class Dinamica:
                 if ult and ult["com"] == (nome or "outro carro") and self.t - ult["t"] < 3:
                     ult["forca"] = max(ult["forca"], forca)  # raspando: e o mesmo toque
                     ult["t"] = self.t
+                    if self.toque_pend:
+                        self.toque_pend["t"] = self.t   # so diz se deu dano quando o contato acabar
                 else:
                     self.toques.append({"com": nome or "outro carro", "forca": forca, "volta": volta, "t": self.t})
                     if self.toque_pend is None:
                         self.toque_pend = {"t": self.t, "k": len(self.toques) - 1, "dano": self._dano(d)}
         tp = self.toque_pend
-        if tp and self.t - tp["t"] >= 2:  # espera para saber se deu dano
+        if tp and self.t - tp["t"] >= 3:  # espera para saber se deu dano
             self.toque_pend = None
             novo = self._dano(d) - tp["dano"]
             tq = self.toques[tp["k"]]
@@ -503,6 +506,14 @@ class Dinamica:
                                "aceleracao": round(u["gacel"], 1)}
         r["velocidade_final_kmh"] = round(u["vmax"] * 3.6)
         obs = []
+        if u["marcha_vmax"] and d.mNumGears > 0:
+            topo = u["marcha_vmax"] >= d.mNumGears
+            r["no_ponto_mais_rapido"] = {"marcha": u["marcha_vmax"], "de": d.mNumGears,
+                                         "giro_pct_do_limite": round(u["giro_vmax"] * 100)}
+            if not topo:
+                obs.append("nem usou a ultima marcha na volta: cambio longo demais, encurte a marcha final")
+            elif u["giro_vmax"] < .93:
+                obs.append("na ultima marcha o giro ficou longe do limite: cambio longo, encurte a marcha final")
         if all(x is not None for x in u["alt_min"]) and any(abs(x) > 1e-3 for x in u["alt_min"]):
             r["altura_minima_mm"] = {RODAS[i]: round(x) for i, x in enumerate(u["alt_min"])}
             if min(u["alt_min"]) < 3:

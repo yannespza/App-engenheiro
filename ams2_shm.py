@@ -32,6 +32,7 @@ PIT_MODES = ["pista", "entrando_no_box", "no_box", "saindo_do_box", "na_garagem"
              "saindo_da_garagem"]
 PIT_SCHEDULES = ["nenhum", "pedido_pelo_piloto", "pedido_pelo_engenheiro", "por_dano",
                  "obrigatorio", "drive_through", "stop_and_go", "box_ocupado"]
+BOX_PEDIDO = (1, 2, 3)  # pelo piloto, pelo engenheiro, por dano: o jogo ja espera o carro no box
 FLAG_COLOURS = ["nenhuma", "verde", "azul", "branca_carro_lento", "branca_ultima_volta",
                 "vermelha", "amarela", "amarela_dupla", "preta_e_branca",
                 "preta_circulo_laranja", "preta", "quadriculada"]

@@ -79,14 +79,19 @@ class Setores:
             if p.mLapsCompleted == c["feitas"] + 1:
                 # o tempo da volta pode chegar uma leitura depois: fecha com 0,5 s de atraso
                 c["pend"] = (p.mLapsCompleted, c["s1"], c["s2"], c["box"], agora)
+            if c["s1"] > 3 and p.mLapsCompleted != c["feitas"] + 1:
+                c["aberta"] = (c["s1"], c["s2"])
             c["feitas"] = p.mLapsCompleted
             c["box"] = d.mPitModes[i] != 0
         elif d.mPitModes[i] != 0:
             c["box"] = True
-        c["s1"], c["s2"] = d.mCurrentSector1Times[i], d.mCurrentSector2Times[i]
+        s1, s2 = d.mCurrentSector1Times[i], d.mCurrentSector2Times[i]
+        if c["s1"] > 3 and s1 <= 3 and not c["pend"]:
+            c["aberta"] = (c["s1"], c["s2"])    # voltou para a garagem no meio da volta
+        c["s1"], c["s2"] = s1, s2
         if c["pend"] and agora - c["pend"][4] >= 0.5:
             volta, s1, s2, box, _ = c["pend"]
-            c["pend"] = None
+            c["pend"] = c["aberta"] = None
             s3 = d.mLastLapTimes[i] - s1 - s2
             if s1 > 3 and s2 > 3 and s3 > 3:
                 # largada parada e box distorcem os setores
@@ -161,6 +166,12 @@ class Setores:
         voltas = self.carros.get(eu["piloto"], {}).get("voltas", [])
         if voltas:
             r["sua_ultima_volta_setores"] = [round(x, 3) for x in voltas[-1][1:4]]
+        c = self.carros.get(eu["piloto"], {})
+        if c.get("s1", -1) > 3:
+            r["volta_em_andamento"] = {"setor_1": round(c["s1"], 3), **({"setor_2": round(c["s2"], 3)} if c["s2"] > 3 else {})}
+        elif c.get("aberta"):
+            s1, s2 = c["aberta"]
+            r["ultima_volta_nao_terminada"] = {"setor_1": round(s1, 3), **({"setor_2": round(s2, 3)} if s2 > 3 else {})}
         # os seus melhores setores e os melhores da sessao
         campos = (d.mFastestSector1Times, d.mFastestSector2Times, d.mFastestSector3Times)
         meus = [c[eu["idx"]] for c in campos]

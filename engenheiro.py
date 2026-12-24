@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.18"
+VERSAO = "0.19"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import acerto_carro  # noqa: E402
@@ -72,10 +72,13 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
   desgaste do pneu e a melhor volta para parar dentro da janela de combustivel. Use para "e se eu parar agora?",
   "da undercut?", "quando eu paro?". Fale o essencial: posicao na volta, atras de quem, e a recomendacao.
   Diga que a perda no box e estimada se 'perda_no_box_origem' for 'estimada'.
-- coach: onde o piloto perde tempo. Fale o pior trecho (pela % da volta ou km) e o motivo, numa frase.
+- coach: onde o piloto perde tempo contra a MELHOR VOLTA DELE. Nao diga que os outros freiam mais tarde: isso nao e medido.
+  Fale o pior trecho (pela % da volta ou km) e o motivo, numa frase.
 - treino_guiado: so em treino livre, se ele pedir o treino guiado ou aceitar fazer o plano medindo volta a volta.
 - comparar_setores: em que setor ele ganha ou perde para o carro da frente, de tras, lider ou uma posicao, e a
   volta ideal. Use para "onde eu ataco?", "onde ele e mais rapido?", "qual meu pior setor?".
+  Para a volta que ele nao fechou use so volta_em_andamento ou ultima_volta_nao_terminada; se nao vierem, diga que nao tem.
+  Nao repita "voce perde no setor 1" se ele ja ouviu: diga onde e por que, com o coach.
 - bandeiras_e_punicoes: motivo da bandeira, quem tem drive-through ou stop-and-go, carro parado a frente.
 - pilotagem: rodas travando, patinadas, saidas de pista, toques, ponto de troca de marcha, embreagem e a largada.
 - clima: chuva, temperaturas e vento. Nunca diga que o vento e contra ou a favor como certeza.
@@ -85,6 +88,11 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
   ou "sai de traseira", pergunte antes a fase (entrada, meio, saida) e se e curva rapida ou lenta. A ferramenta devolve um
   PACOTE de mudancas que se completam: fale o pacote inteiro, com valores e o efeito esperado, nunca uma mudanca isolada.
   Nunca invente um valor que a ferramenta nao trouxe.
+  Cambio: "nao chego na setima" ou "marcha muito longa" e marchas_longas_demais; batendo_no_limitador e o contrario,
+  o giro acaba antes do fim da reta. Pedido para UMA marcha ("segunda mais longa") vai em aplicar_acerto acao=valores com
+  ajuste "2ª Marcha" e marcha=mais_longa, depois de terminar o pacote.
+  Problema antigo que ele diz que continua entra junto com o novo na mesma chamada, para nao resolver so metade.
+  Se o aviso trouxer ATENCAO, conte primeiro o que saiu errado.
 - aplicar_acerto: VOCE muda os valores na tela de setup do jogo, com o mouse. acao=pacote aplica o ultimo pacote da
   ferramenta acerto; acao=valores para o que ele ditar ("poe asa traseira 22", "sobe dois cliques a barra da frente");
   acao=desfazer volta o ultimo pacote. Contou o problema com o carro parado: chame acerto e logo depois aplicar_acerto, sem
@@ -264,7 +272,9 @@ def declarar_ferramentas():
                    "ajuste": {"type": "string", "description": "nome do ajuste, como em acerto_atual"},
                    "eixo": {"type": "string", "enum": list(acerto_carro.EIXOS)},
                    "valor": {"type": "number", "description": "valor final, se ele disse o numero"},
-                   "variacao": {"type": "number", "description": "quanto somar ou tirar, se ele disse 'mais 2' ou 'menos 1'"}},
+                   "variacao": {"type": "number", "description": "quanto somar ou tirar, se ele disse 'mais 2' ou 'menos 1'"},
+                   "marcha": {"type": "string", "enum": ["mais_longa", "mais_curta"],
+                              "description": "so para marcha (ajuste '2ª Marcha' ou 'Marcha final'), sem valor"}},
                "required": ["ajuste"]}}},
           ["acao"]),
         f("ler_acerto", "Passa pelas abas da tela de setup do jogo e le todos os valores. Avisa quando terminar.",
@@ -364,7 +374,7 @@ class Ferramentas:
     def _box_pedido_no_jogo(self):
         with self.t.lock:
             d = self.t.dados
-            return d is not None and d.mPitSchedule == 1  # PIT_SCHEDULE_PLAYER_REQUESTED
+            return d is not None and d.mPitSchedule in shm.BOX_PEDIDO
 
     def _vigiar_agenda(self):
         """Pede o box sozinho quando comeca a volta agendada."""
@@ -422,6 +432,10 @@ class Ferramentas:
         """Liga o pedido de box do jogo (o aviso no HUD) e confere se pegou."""
         if self._box_pedido_no_jogo():
             return {"ok": True, "ja_estava_pedido": True}
+        with self.t.lock:
+            d = self.t.dados
+            if d is not None and d.mPitMode in (2, 4):
+                return {"erro": "O carro ja esta parado no box ou na garagem: nao ha o que pedir."}
         r = self._macro("pedir_box")
         for _ in range(20):  # ate 2 s para o jogo refletir
             time.sleep(0.1)
@@ -884,7 +898,7 @@ class Engenheiro:
                             r = await asyncio.to_thread(self.ferr.chamar, fc.name, args)
                         except Exception as e:
                             r = {"erro": str(e)}
-                        self._log(f"[{fc.name}] {json.dumps(r, ensure_ascii=False)[:200]}")
+                        self._log(f"[{fc.name}] {json.dumps(r, ensure_ascii=False)[:1200 if 'acerto' in fc.name else 200]}")
                         respostas.append(types.FunctionResponse(id=fc.id, name=fc.name, response={
                             "resultado": r, "sessao_atual": self.telemetria.contexto() or "sem dados do jogo"}))
                     await sessao.send_tool_response(function_responses=respostas)

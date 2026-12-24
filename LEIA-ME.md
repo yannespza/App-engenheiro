@@ -130,7 +130,7 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
 - **Registro:** `campos.json` guarda quais dados o jogo preenche em cada carro, e o registro da vez
   anterior fica em `engenheiro-anterior.log`.
 
-## Sessões e acerto do carro (v0.18)
+## Sessões e acerto do carro (v0.19)
 
 - **Ele sabe em que sessão você está.** No treino, fala de acerto, consumo e ritmo, sem posição nem perda no box. Na
   classificação, fala de volta rápida e da hora de sair. Na corrida, fala de stints, combustível e rivais.
@@ -140,6 +140,8 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
   entrada e escapa de traseira na saída") e solte o mouse. Ele passa pelas abas, muda de 3 a 6 ajustes que se completam
   e confere cada valor na tela. Depois diz o que mudou.
 - **Valores ditados:** "põe asa traseira 22", "sobe dois cliques a barra da frente".
+- **Câmbio:** "não chego na sétima" encurta a marcha final; "segunda mais longa" muda só essa marcha, sem passar das
+  vizinhas.
 - **Desfazer:** "desfaz" volta o último pacote inteiro.
 - **Para retomar o mouse, é só mexer nele.** Ele também para se você sair do jogo ou for para a pista. Ele nunca clica em
   Redefinir, Feito ou Voltar: quando ele terminar, aperte Feito você mesmo.

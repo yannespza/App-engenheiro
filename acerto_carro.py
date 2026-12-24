@@ -23,6 +23,8 @@ import sessoes
 EIXOS = ("DE", "DD", "TE", "TD", "frente", "tras", "carro")
 FRENTE, TRAS = {"frente", "DE", "DD"}, {"tras", "TE", "TD"}
 VOLTAS_PARA_AVALIAR = 3
+# ate a v0.17 ele nao mexia no jogo e anotou mudancas que nao aconteceram: essas avaliacoes nao valem
+SO_VALE_DESDE = "2026-12-24"
 
 
 def _norm(s):
@@ -614,7 +616,8 @@ class Acertos:
         vistos, sozinho, junto_ = set(), set(), set()
         for m in reversed(reg["mudancas"]):
             k = (m.get("param"), None if m.get("param") in SEM_EIXO else m.get("lado"))
-            if not k[0] or not m.get("sentido") or not m.get("resultado") or k in vistos:
+            if (not k[0] or not m.get("sentido") or not m.get("resultado") or k in vistos or m.get("misturado")
+                    or m["quando"] < SO_VALE_DESDE):
                 continue
             vistos.add(k)
             if m["resultado"] == "piorou":
@@ -660,6 +663,17 @@ class Acertos:
             if eixo in ("DE", "DD", "TE", "TD"):
                 itens = [it for it in itens if it["eixo"] == eixo] or itens
             valor, var = _numero(a.get("valor")), _numero(a.get("variacao"))
+            marcha = _marcha(nome)
+            if marcha:
+                itens = [it for it in self._principais(reg) if _marcha(it["nome"]) == marcha]
+                if itens and valor is None and a.get("marcha") in ("mais_longa", "mais_curta"):
+                    valor = self._nova_relacao(reg, marcha, a["marcha"] == "mais_curta")
+                elif itens and valor is None and var:
+                    erros.append(f"{itens[0]['nome']}: diga se quer mais longa ou mais curta")
+                    continue
+            elif valor is None and param == "marcha_final" and a.get("marcha") in ("mais_longa", "mais_curta"):
+                v = _numero(itens[0]["valor"]) if itens else None
+                valor = v and conhecimento.valor_novo(param, itens[0]["valor"], 1 if a["marcha"] == "mais_curta" else -1, 1.3)
             if not itens or (valor is None and not var):
                 erros.append(f"{nome}: " + ("nao achei esse ajuste na tela" if not itens else "faltou o valor novo"))
                 continue
@@ -674,6 +688,19 @@ class Acertos:
                           "esperado": v if valor is None else None, "sentido": (destino > v) - (destino < v),
                           "por_que": "pedido do piloto"})
         return r, erros
+
+    def _nova_relacao(self, reg, marcha, curta):
+        """Relacao nova de uma marcha: numero maior = mais curta. Fica sempre entre as vizinhas."""
+        rel = {_marcha(it["nome"]): _numero(it["valor"]) for it in self._principais(reg) if _marcha(it["nome"])}
+        v = rel.get(marcha)
+        if not v:
+            return None
+        novo = v * (1.05 if curta else .95)
+        if curta and rel.get(marcha - 1):
+            novo = min(novo, rel[marcha - 1] * .94)
+        elif not curta and rel.get(marcha + 1):
+            novo = max(novo, rel[marcha + 1] * 1.06)
+        return round(novo, 3) if (novo > v) == curta else v
 
     def desfazer(self, reg):
         """O ultimo pacote aplicado, ao contrario."""
@@ -747,10 +774,16 @@ class Acertos:
             grupo = _ultimo_grupo(reg["mudancas"])
             if not grupo:
                 return {"erro": "Nao tenho mudanca registrada neste carro e pista."}
+            pneu = any("composto" in _norm(m.get("nome") or "") for m in grupo)
             for m in grupo:
                 m["resultado"] = res
+                if pneu and len(grupo) > 1:
+                    m["misturado"] = True
             self._salvar()
             r = {"ok": True, "mudancas": [_resumo_mudanca(m) for m in grupo]}
+            if pneu and len(grupo) > 1:
+                r["obs"] = ("O composto do pneu mudou junto com o acerto: nao da para saber quanto foi de cada um. Diga isso, e "
+                            "que a conta certa sai com o mesmo pneu.")
             if res == "piorou":
                 r["conselho"] = "Ofereca voltar agora com aplicar_acerto acao=desfazer, e depois tente outro caminho."
             return r
@@ -911,6 +944,18 @@ def _iguais(a, b):
     if na and nb:
         return all(float(x.replace(",", ".")) == float(y.replace(",", ".")) for x, y in zip(na, nb))
     return _norm(a) == _norm(b)
+
+
+_ORDINAIS = {"primeira": 1, "segunda": 2, "terceira": 3, "quarta": 4, "quinta": 5, "sexta": 6, "setima": 7, "oitava": 8}
+
+
+def _marcha(nome):
+    """'2ª Marcha', 'segunda marcha' ou 'marcha 2' -> 2. A marcha final nao entra."""
+    n = _norm(nome)
+    if "marcha" not in n and "gear" not in n and n not in _ORDINAIS or "final" in n:
+        return None
+    m = re.search(r"[1-8]", n)
+    return int(m.group()) if m else next((k for o, k in _ORDINAIS.items() if o in n), None)
 
 
 def _juntar_valores(itens):

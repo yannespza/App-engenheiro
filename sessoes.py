@@ -87,16 +87,20 @@ def conselho_de_dano(d, grave):
 
 class Sessoes:
     def __init__(self):
-        self.atual = None
+        self.atual = self.cand = None
+        self.desde = 0.0
         self.limpar()
 
     def limpar(self):
         self.avisados = set()
 
     # ------------------------------------------------------------ por tick
-    def atualizar(self, tel, d, _agora):
+    def atualizar(self, tel, d, agora):
         s = d.mSessionState
-        if s != self.atual:
+        if s != self.cand:
+            self.cand, self.desde = s, agora
+        # ao sair da sessao o jogo passa por estados soltos: so vale o que fica 5 s, e fora de sessao nao apaga a ultima
+        if s != self.atual and s and agora - self.desde >= 5:
             antes, self.atual = self.atual, s
             self.avisados.clear()
             if s in FOCO and s not in (FORMACAO, CORRIDA):
