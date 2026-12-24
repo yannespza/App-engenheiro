@@ -1171,7 +1171,11 @@ def main():
     ap.add_argument("--configurar-botao", action="store_true")
     ap.add_argument("--testar-macro")
     ap.add_argument("--trocar-chave", action="store_true")
+    ap.add_argument("--testar-leitor", action="store_true", help="confere o leitor de tela e sai (usado na montagem)")
     a = ap.parse_args()
+    if a.testar_leitor:
+        import tela_acerto
+        os._exit(0 if tela_acerto.autoteste() else 3)
     modo_teste = a.trocar_chave or a.telemetria or a.configurar_botao or a.descobrir_botao or a.testar_macro
     if modo_teste:
         garantir_console()

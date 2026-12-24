@@ -39,6 +39,12 @@ jobs:
             --hidden-import pydirectinput --hidden-import keyboard --hidden-import pygame --hidden-import PIL.ImageGrab --hidden-import tela_acerto --collect-all rapidocr_onnxruntime `
             engenheiro.py
 
+      - name: Conferir o leitor de tela dentro do programa montado
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist\AMS2 Engenheiro\AMS2 Engenheiro.exe" -ArgumentList "--testar-leitor" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "O leitor de tela nao funciona no programa montado (codigo $($p.ExitCode))" }
+
       - name: Gerar instalador (Inno Setup)
         shell: pwsh
         run: |

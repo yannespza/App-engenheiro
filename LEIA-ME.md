@@ -76,7 +76,7 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
   lento ou acelerou mais tarde. Pergunte "onde eu tô perdendo tempo?" a qualquer hora.
 - **Classificação:** na volta de saída avisa a temperatura dos pneus e se tem tráfego antes de abrir a
   volta; depois de cada volta, a posição e quanto falta para a pole.
-- **Treino guiado (só em treino livre):** ao entrar no treino ele oferece um plano: 3 voltas de
+- **Treino guiado (só em treino livre):** peça "treino guiado" e ele conduz 3 voltas de
   referência, 5 voltas medindo consumo e uma simulação de corrida de 8 voltas. Diga "bora" para começar.
 
 ## Carro, acerto, economia e metas (v0.12)

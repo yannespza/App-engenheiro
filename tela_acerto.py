@@ -51,6 +51,19 @@ def tem_ocr():
         return False
 
 
+def autoteste():
+    """O leitor local le um numero desenhado na hora? Nao abre o jogo nem toca no mouse."""
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (220, 48), (40, 40, 44))
+    ImageDraw.Draw(img).text((30, 6), "56.0 / 44.0", font=ImageFont.load_default(28), fill="white")
+    try:
+        r, _ = _motor()(_np(img), use_det=False, use_cls=False)
+        return "56.0" in r[0][0] and "44.0" in r[0][0]
+    except Exception as e:
+        print("leitor de tela:", type(e).__name__, e)
+        return False
+
+
 def _np(img):
     import numpy
     return numpy.asarray(img.convert("RGB"))[:, :, ::-1]
