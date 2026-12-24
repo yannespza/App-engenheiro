@@ -20,7 +20,7 @@ import acerto_carro as ac
 BASE_L, BASE_A = 1456, 819
 COLUNAS = ((62, 505), (506, 950), (951, 1395))
 ABAS_Y = (84, 122)
-CORPO_Y = (134, 500)
+CORPO_Y = (134, 648)            # o fim muda com a aba: acima do quadro de ajuda (LeitorTela._fundo)
 ESQ_SETA, DIR_SETA = 239, 422   # da borda esquerda da coluna ate o meio de cada seta
 CENTRO_VALOR = 332
 ABAS_X_MAX = 925                # depois disso sao os botoes Redefinir e Feito
@@ -90,7 +90,11 @@ ROTULOS = [
     ("Limitador de giro", r"limitador"), ("Abertura do radiador", r"radiador"),
     ("Frenagem do motor", r"fren.*motor"), ("Marcha final", r"marchafinal"), ("Pré-carga", r"pr.carga"),
     ("Embreagem LSD", r"embreagem"), ("Embreagens", r"embreagens"), ("Rampa desacelerar", r"rampad"),
-    ("Rampa acelerar", r"rampaa"),
+    ("Rampa acelerar", r"rampaa"), ("Pressão de aceleração", r"press.*acelera"), ("Controle de tração", r"controle.*tra"),
+    ("Freios ABS", r"abs$"), ("Câmbio automático", r"c.mbio"), ("Spool", r"^spool"), ("LSD dentado", r"lsddent"),
+    ("Distribuição, Power", r"distr.*power"), ("Distribuição, Coast", r"distr.*coast"), ("LSD viscoso", r"lsdvisc"),
+    ("Bloqueio viscoso", r"bloqueio"), ("Ratcheting", r"ratchet"), ("Velocidade de reação", r"velocidade.*rea"),
+    ("Amortecimento", r"^amorteci"),
 ]
 _RX = [(nome, re.compile(rx)) for nome, rx in ROTULOS]
 _JUNTOS = {junto(nome): nome for nome, _ in ROTULOS}
@@ -110,6 +114,8 @@ def nome_certo(texto):
 
 def _eixo_do_titulo(t, coluna):
     j = junto(t)
+    if "diferenc" in j and "tras" in j:
+        return "carro"      # quase todo carro so tem este; o dianteiro aparece apagado
     lado = "E" if "esquerd" in j else "D" if "direit" in j else ""
     if "diant" in j or "front" in j:
         return f"D{lado}" if lado else "frente"
@@ -128,6 +134,8 @@ def valor_certo(v, nome=""):
         v = re.sub(r"(?<![A-Za-z])[lI|](?=[\d.])|(?<=[\d.])[lI|](?![A-Za-z])", "1", v)
         v = re.sub(r"\s*/\s*", " / ", v)
         v = re.sub(r"(?<=\d)\s*(bar|psi|kPa)\b", r" \1", v)
+        v = re.sub(r"(?<=\d)\s*graus?\b", "°", v)
+        v = re.sub(r"(?<=\d)\s*L\s*\((\d+)\s*voltas?\)", r"L (\1 voltas)", v)
         if nome.startswith("Rampa") and re.fullmatch(r"\d{3}", v):
             v = v[:2] + "°"     # o sinal de grau lido como zero: a rampa vai de 25 a 89
     return v
@@ -178,7 +186,7 @@ class LeitorTela:
         img, s, _ = self.base(img)
         # a parte util da tela, sempre no mesmo tamanho para o OCR
         k = 1.37     # o OCR trabalha com no maximo 2000 pixels de lado
-        topo, fundo = 80, CORPO_Y[1]
+        topo, fundo = 80, self._fundo(img, s)
         pedaco = img.crop((0, round(topo * s), img.width, round(fundo * s))).resize(
             (round(BASE_L * k), round((fundo - topo) * k)))
         textos = []
@@ -193,10 +201,27 @@ class LeitorTela:
         linhas = []
         for c, (cx1, cx2) in enumerate(COLUNAS):
             linhas += self._coluna(img, s, c, cx1, cx2, [t for t in textos if cx1 - 4 <= t[0] and t[1] <= cx2 + 4
-                                                         and CORPO_Y[0] <= t[2] <= CORPO_Y[1]])
+                                                         and CORPO_Y[0] <= t[2] <= fundo])
         if not linhas:
             return None
         return Tela(abas, linhas, self._aba_aberta(img, s, abas))
+
+    @staticmethod
+    def _fundo(img, s):
+        """Onde acaba a lista de ajustes: logo acima do quadro de ajuda, que tem uma bolinha verde no canto."""
+        faixa = img.crop((round(80 * s), round(480 * s), round(100 * s), round(700 * s))).convert("RGB").resize((20, 220))
+        r, g, b = (faixa.getchannel(k).tobytes() for k in "RGB")
+        for y in range(220):
+            verdes = sum(g[i] > 110 and r[i] < 70 and b[i] < 70 for i in range(y * 20, y * 20 + 20))
+            if verdes >= 6:
+                return min(CORPO_Y[1], 480 + y - 12)
+        return CORPO_Y[1]
+
+    def realcada(self, img, s, coluna, y):
+        """A linha sob o mouse fica branca. So nela as setas aceitam clique."""
+        x0 = COLUNAS[coluna][0]
+        r = img.crop((round((x0 + 200) * s), round((y - 6) * s), round((x0 + 225) * s), round((y + 6) * s))).convert("L")
+        return sum(r.tobytes()) / (r.width * r.height) > 170
 
     def aberta(self, img):
         """Olhada rapida: as abas do acerto estao na tela?"""
@@ -308,13 +333,13 @@ class MouseWindows:
 
     def clicar(self):
         self.u.mouse_event(2, 0, 0, 0, 0)
-        time.sleep(0.05)
+        time.sleep(0.10)        # testado no jogo: clique instantaneo se perde
         self.u.mouse_event(4, 0, 0, 0, 0)
 
 
 class Mao:
     """Muda valores na tela de acerto. Um trabalho por vez, na thread de quem chamou."""
-    PAUSA_CLIQUE = 0.09
+    PAUSA_CLIQUE = 0.10
     PAUSA_TELA = 0.45
     MAX_CLIQUES = 90
 
@@ -372,8 +397,10 @@ class Mao:
             aba = next((a for a in tela.abas if junto(a[0]) == junto(nome)), None)
             if not aba:
                 raise Parou(f"nao achei a aba {nome}")
+            self._ir(aba[1] - 12, aba[2])
+            time.sleep(0.10)
             self._ir(aba[1], aba[2])
-            time.sleep(0.12)
+            time.sleep(0.20)
             self.mouse.clicar()
             time.sleep(self.PAUSA_TELA)
             tela = self.ver()
@@ -408,10 +435,22 @@ class Mao:
             time.sleep(0.07)
         raise Parou(f"nao consegui ler o valor de {linha.nome}")
 
+    def _apontar(self, linha, x):
+        """Poe o mouse na seta e confere que o jogo realcou a linha: logo depois de trocar de aba ele ignora
+        o primeiro movimento, e os cliques se perdem."""
+        for i in range(5):
+            if i:
+                self._ir(COLUNAS[linha.coluna][0] + CENTRO_VALOR, linha.y + (3 if i % 2 else -3))
+                time.sleep(0.12)
+            self._ir(x, linha.y)
+            time.sleep(0.12 + 0.08 * i)
+            img, s, _ = self.leitor.base(self._foto())
+            if self.leitor.realcada(img, s, linha.coluna, linha.y):
+                return
+        raise Parou(f"o jogo nao aceitou o mouse em {linha.nome}")
+
     def _clicar_seta(self, linha, sentido, vezes=1):
-        x = COLUNAS[linha.coluna][0] + (DIR_SETA if sentido > 0 else ESQ_SETA)
-        self._ir(x, linha.y)
-        time.sleep(0.10)
+        self._apontar(linha, COLUNAS[linha.coluna][0] + (DIR_SETA if sentido > 0 else ESQ_SETA))
         for _ in range(vezes):
             self._conferir()
             self.mouse.clicar()

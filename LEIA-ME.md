@@ -142,7 +142,7 @@ Ele também avisa sozinho quando o combustível fica para menos de 3 voltas e qu
 - **Valores ditados:** "põe asa traseira 22", "sobe dois cliques a barra da frente".
 - **Desfazer:** "desfaz" volta o último pacote inteiro.
 - **Para retomar o mouse, é só mexer nele.** Ele também para se você sair do jogo ou for para a pista. Ele nunca clica em
-  Redefinir, Feito ou Voltar.
+  Redefinir, Feito ou Voltar: quando ele terminar, aperte Feito você mesmo.
 - **Depois de mudar,** faça 3 voltas limpas. Ele compara com antes e pergunta se melhorou. O que piorou não volta a ser
   sugerido do mesmo jeito.
 - **A leitura da tela é feita no seu PC**, sem mandar imagem para o Gemini. Se o leitor local não funcionar, ele volta à

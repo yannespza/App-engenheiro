@@ -320,7 +320,7 @@ class LeitorAcerto:
         if parou:
             texto += " Conte onde parou e ofereca continuar ou desfazer."
         elif certas:
-            texto += (" Diga isso em uma ou duas frases, com o que ele deve sentir, e mande sair para 3 voltas limpas."
+            texto += (" Diga isso em uma ou duas frases, com o que ele deve sentir, mande apertar Feito na tela e sair para 3 voltas limpas."
                       if acao != "desfazer" else " Diga que o acerto voltou ao que era.")
         self._evento(texto)
 
