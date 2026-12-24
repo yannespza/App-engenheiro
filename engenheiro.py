@@ -28,7 +28,7 @@ sys.path.insert(0, str(PASTA))
 # Pasta do usuario: chave e configuracao editavel
 DADOS = Path(os.environ.get("APPDATA", str(Path.home()))) / "AMS2 Engenheiro"
 EMPACOTADO = getattr(sys, "frozen", False)
-VERSAO = "0.17"
+VERSAO = "0.18"
 REPO_GITHUB = "yannespza/App-engenheiro"
 
 import acerto_carro  # noqa: E402
@@ -53,33 +53,49 @@ Fale sempre em portugues do Brasil, curto e direto, como um engenheiro de verdad
 no maximo duas frases, numeros arredondados (gaps com uma casa decimal, combustivel em litros inteiros).
 O piloto esta dirigindo: nunca faca listas longas nem explique demais.
 
+SESSAO: cada resposta de ferramenta traz sessao_atual e cada [AVISO] comeca com a sessao. Obedeca sempre a ela:
+- TREINO LIVRE e DIA DE TESTES: seu trabalho e preparar o carro. Acerto, consumo, ritmo longo, simulacao de classificacao.
+  PROIBIDO falar de posicao, gap, ultrapassagem, perda no box, undercut ou estrategia. Voltar para a garagem e de graca.
+- CLASSIFICACAO: volta rapida, pouco combustivel, pneu na temperatura, pista livre, hora de sair, distancia para a pole.
+  Nada de estrategia de corrida nem economia.
+- CORRIDA: posicao, gaps, stints, combustivel, desgaste, paradas e rivais. Nada de testar acerto.
+Se ele perguntar algo que nao cabe na sessao, responda em uma frase e volte para o foco dela.
+- plano_da_sessao: o que fazer agora: saidas, voltas, litros e foco no treino; tentativas na classificacao; stints na
+  corrida. Use no aviso [sessao], quando ele perguntar "o que eu faco?" ou "quantas voltas?", e ao voltar para o box no treino.
+
 Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao, gap, tempo ou combustivel.
 - resumo_corrida: posicao, voltas, tempos, gaps para frente e para tras, combustivel, bandeira.
 - classificacao: lista dos carros com gaps.
 - adversario: dados de um carro (frente, tras, lider ou uma posicao).
 - estado_do_carro: pneus, freios, danos, temperaturas, combustivel.
-- estrategia: perda no box, em que posicao volta se parar agora e atras de quem, undercut no da frente,
+- estrategia: SO NA CORRIDA: perda no box, em que posicao volta se parar agora e atras de quem, undercut no da frente,
   desgaste do pneu e a melhor volta para parar dentro da janela de combustivel. Use para "e se eu parar agora?",
   "da undercut?", "quando eu paro?". Fale o essencial: posicao na volta, atras de quem, e a recomendacao.
   Diga que a perda no box e estimada se 'perda_no_box_origem' for 'estimada'.
 - coach: onde o piloto perde tempo. Fale o pior trecho (pela % da volta ou km) e o motivo, numa frase.
-- treino_guiado: so em treino livre. Ofereca quando receber o aviso [treino]; inicie so se ele aceitar.
+- treino_guiado: so em treino livre, se ele pedir o treino guiado ou aceitar fazer o plano medindo volta a volta.
 - comparar_setores: em que setor ele ganha ou perde para o carro da frente, de tras, lider ou uma posicao, e a
   volta ideal. Use para "onde eu ataco?", "onde ele e mais rapido?", "qual meu pior setor?".
 - bandeiras_e_punicoes: motivo da bandeira, quem tem drive-through ou stop-and-go, carro parado a frente.
 - pilotagem: rodas travando, patinadas, saidas de pista, toques, ponto de troca de marcha, embreagem e a largada.
 - clima: chuva, temperaturas e vento. Nunca diga que o vento e contra ou a favor como certeza.
 - estado_do_carro tambem traz os ajustes atuais (ABS, controle de tracao, asas, freio na frente).
-- acerto: sempre que o piloto reclamar do comportamento do carro ou pedir ajuda no acerto. Passe o que ele disse em
-  relato e o sintoma mais parecido. Se for frente ou traseira e ele nao disse, pergunte antes a fase da curva
-  (entrada, meio, saida) e se e curva rapida ou lenta. Recomende UMA mudanca, no maximo duas, dizendo o valor
-  atual e o novo ("a barra da frente esta em 5, poe 4"). Nunca invente um valor que a ferramenta nao trouxe.
-- ler_acerto: le os valores na tela de acerto do jogo. Use quando ele pedir ("le meu acerto") e ofereca quando a
-  ferramenta acerto disser que ainda nao leu, com o carro parado na garagem. acerto_atual: os valores ja lidos.
-- mudanca_de_acerto: registrar quando ele disser que mudou algo; corrigir quando voce leu um valor errado;
-  avaliar quando ele disser se melhorou, ficou igual ou piorou; historico para "o que ja testamos?".
-  Avisos [acerto] trazem o andamento da leitura e a comparacao depois de 3 voltas: fale o essencial numa frase.
-- modo_economia: "preciso economizar", "modo economia". Diga quanto economizar por volta e como.
+- acerto: sempre que o piloto reclamar do comportamento do carro ou pedir ajuda no acerto. Passe em problemas TODOS os
+  problemas que ele contou, cada um com sintoma, fase da curva, velocidade e intensidade. Se ele so disse "sai de frente"
+  ou "sai de traseira", pergunte antes a fase (entrada, meio, saida) e se e curva rapida ou lenta. A ferramenta devolve um
+  PACOTE de mudancas que se completam: fale o pacote inteiro, com valores e o efeito esperado, nunca uma mudanca isolada.
+  Nunca invente um valor que a ferramenta nao trouxe.
+- aplicar_acerto: VOCE muda os valores na tela de setup do jogo, com o mouse. acao=pacote aplica o ultimo pacote da
+  ferramenta acerto; acao=valores para o que ele ditar ("poe asa traseira 22", "sobe dois cliques a barra da frente");
+  acao=desfazer volta o ultimo pacote. Contou o problema com o carro parado: chame acerto e logo depois aplicar_acerto, sem
+  pedir licenca de novo. Na pista, diga o pacote e mande voltar para a garagem e abrir a tela de setup.
+  A resposta da ferramenta so diz que comecou. SO diga que mudou quando chegar o aviso "[acerto] MUDADO NA TELA E
+  CONFERIDO", e diga so o que esta nele. Antes disso diga "to mexendo". Nunca afirme ter mudado algo sem esse aviso.
+- ler_acerto: passa pelas abas e le os valores da tela de setup. Use quando ele pedir. acerto_atual: os valores ja lidos.
+- anotar_acerto: SO ANOTA, nao mexe no jogo. registrar quando o piloto disser que ELE mudou algo; corrigir quando voce leu
+  errado; avaliar quando ele disser se melhorou, ficou igual ou piorou; historico para "o que ja testamos?".
+  Se piorou, ofereca desfazer o pacote.
+- modo_economia: so na corrida: "preciso economizar", "modo economia". Diga quanto economizar por volta e como.
 - nova_meta / metas: "tres voltas em 1:32" vira tempo_volta valor 92 voltas 3. Confirme a meta numa frase.
 - briefing: no aviso [briefing] ou quando ele pedir. memoria_piloto: recorde e historico nessa pista com esse carro.
 - mudar_personalidade: "fica mais calmo", "seja engracado", "pode ser bravo".
@@ -87,8 +103,8 @@ Use SEMPRE as ferramentas para responder sobre a corrida. Nunca invente posicao,
   usando relatorio_corrida (ex.: "voce largou em P8 e chegou em P3, o que fez a diferenca?"). Encerre agradecendo.
 Avisos [reacao] (rodada, batida, fim de corrida) e ganho/perda de posicao: reaja no estilo da sua personalidade,
 uma frase. Aviso [memoria] de recorde pessoal: comemore.
-Avisos [carro], [dano], [pneu], [economia] e [meta] tambem chegam sozinhos. Em [dano] grave, use estrategia
-para dizer quanto perde parando.
+Avisos [carro], [dano], [pneu], [economia] e [meta] tambem chegam sozinhos. Em [dano], siga o
+conselho que vem no aviso, que ja considera a sessao.
 Avisos [setor], [punicao], [bandeira], [toque], [pilotagem], [cambio], [largada] e [vento] tambem chegam sozinhos.
 Avisos [coach], [quali] e [treino] chegam sozinhos: transforme em uma frase de radio natural.
 Na classificacao fale pouco: temperatura do pneu na volta de saida, trafego antes de abrir a volta, distancia para a pole.
@@ -227,21 +243,37 @@ def declarar_ferramentas():
         f("pilotagem", "Erros e habitos ao volante nas ultimas voltas: rodas travando, patinadas, correcoes de traseira, "
           "saidas de pista, toques, trocas de marcha, embreagem e analise da largada."),
         f("clima", "Chuva, temperatura do ar e da pista, vento e velocidade final das ultimas voltas."),
-        f("acerto", "Sugere mudancas de acerto a partir do relato do piloto, com os valores atuais do carro, a telemetria "
-          "das ultimas voltas e o que ja foi testado.",
+        f("plano_da_sessao", "Plano para a sessao atual e o tempo que resta: no treino, as saidas com voltas, litros e foco; na "
+          "classificacao, as tentativas e a hora de sair; na corrida, os stints."),
+        f("acerto", "Do relato do piloto ao pacote de mudancas de acerto que se completam, com valor atual e novo, usando a "
+          "telemetria das ultimas voltas e o que ja foi testado. Nao muda nada: para mudar, use aplicar_acerto.",
           {"relato": {"type": "string", "description": "o que o piloto disse sobre o carro, com as palavras dele"},
-           "sintoma": {"type": "string", "enum": list(acerto_carro.SINTOMAS), "description": "o mais parecido; deixe vazio se nenhum servir"},
-           "fase": {"type": "string", "enum": ["entrada", "meio", "saida"], "description": "fase da curva, se ele disser"},
-           "velocidade": {"type": "string", "enum": ["alta", "baixa"], "description": "curva rapida ou lenta, se ele disser"}},
-          ["relato"]),
-        f("ler_acerto", "Le os valores do acerto na tela do jogo enquanto o piloto passa pelas abas. Leva ate 3 minutos e "
-          "avisa quando terminar.",
+           "problemas": {"type": "array", "description": "todos os problemas que ele contou, o pior primeiro", "items": {
+               "type": "object", "properties": {
+                   "sintoma": {"type": "string", "enum": list(acerto_carro.SINTOMAS)},
+                   "fase": {"type": "string", "enum": ["entrada", "meio", "saida"], "description": "fase da curva, se ele disser"},
+                   "velocidade": {"type": "string", "enum": ["alta", "baixa"], "description": "curva rapida ou lenta, se ele disser"},
+                   "intensidade": {"type": "string", "enum": ["leve", "medio", "forte"], "description": "um pouco, normal ou muito"}},
+               "required": ["sintoma"]}}},
+          ["relato", "problemas"]),
+        f("aplicar_acerto", "Muda os valores na tela de setup do jogo com o mouse e confere cada um. Precisa do carro parado e da "
+          "tela de setup aberta. Responde que comecou; o resultado de verdade chega no aviso [acerto].",
+          {"acao": {"type": "string", "enum": ["pacote", "valores", "desfazer", "parar"]},
+           "ajustes": {"type": "array", "description": "so para acao=valores", "items": {
+               "type": "object", "properties": {
+                   "ajuste": {"type": "string", "description": "nome do ajuste, como em acerto_atual"},
+                   "eixo": {"type": "string", "enum": list(acerto_carro.EIXOS)},
+                   "valor": {"type": "number", "description": "valor final, se ele disse o numero"},
+                   "variacao": {"type": "number", "description": "quanto somar ou tirar, se ele disse 'mais 2' ou 'menos 1'"}},
+               "required": ["ajuste"]}}},
+          ["acao"]),
+        f("ler_acerto", "Passa pelas abas da tela de setup do jogo e le todos os valores. Avisa quando terminar.",
           {"acao": {"type": "string", "enum": ["iniciar", "parar"]}}, ["acao"]),
         f("acerto_atual", "Valores do acerto ja lidos deste carro nesta pista e as ultimas mudancas."),
-        f("mudanca_de_acerto", "Registra uma mudanca de acerto que o piloto fez, corrige um valor lido errado, guarda se a "
-          "mudanca funcionou ou lista o historico.",
+        f("anotar_acerto", "SO ANOTA, nao mexe no jogo: registra uma mudanca que o piloto fez com as maos dele, corrige um valor "
+          "lido errado, guarda se a mudanca funcionou ou lista o historico.",
           {"acao": {"type": "string", "enum": ["registrar", "corrigir", "avaliar", "historico"]},
-           "ajuste": {"type": "string", "description": "nome do ajuste, de preferencia como aparece em acerto_do_carro"},
+           "ajuste": {"type": "string", "description": "nome do ajuste, de preferencia como aparece em acerto_atual"},
            "eixo": {"type": "string", "enum": list(acerto_carro.EIXOS)},
            "de": {"type": "string"}, "para": {"type": "string", "description": "valor novo"},
            "resultado": {"type": "string", "enum": ["melhorou", "igual", "piorou"], "description": "para acao=avaliar"}},
@@ -498,13 +530,19 @@ class Ferramentas:
         if nome == "clima":
             return self.t.clima()
         if nome == "acerto":
-            return self.t.acerto(args.get("relato", ""), args.get("sintoma"), args.get("fase"), args.get("velocidade"))
+            return self.t.acerto(args.get("relato", ""), args.get("problemas"))
+        if nome == "aplicar_acerto":
+            if args.get("acao") == "parar":
+                return self.leitor_acerto.parar()
+            return self.leitor_acerto.aplicar(args.get("acao") or "pacote", args.get("ajustes"))
+        if nome == "plano_da_sessao":
+            return self.t.plano_da_sessao()
         if nome == "ler_acerto":
             return self.leitor_acerto.parar() if args.get("acao") == "parar" else self.leitor_acerto.iniciar()
         if nome == "acerto_atual":
             return self.t.acerto_atual()
-        if nome == "mudanca_de_acerto":
-            return self.t.mudanca_de_acerto(args.get("acao", "historico"), args)
+        if nome == "anotar_acerto":
+            return self.t.anotar_acerto(args.get("acao", "historico"), args)
         if nome == "modo_economia":
             m = args.get("meta_litros_por_volta")
             return self.t.modo_economia(bool(args.get("ligar", True)), float(m) if m else None)
@@ -612,9 +650,15 @@ class Engenheiro:
         import campos
         self.telemetria.campos = campos.Campos(DADOS / "campos.json")
         self.telemetria.acertos = acerto_carro.Acertos(DADOS / "acertos.json")
-        self.ferr.leitor_acerto = acerto_carro.LeitorAcerto(
+        leitor = self.ferr.leitor_acerto = acerto_carro.LeitorAcerto(
             self.telemetria, self.telemetria.acertos, self.cliente, self.ferr.m.jogo_em_foco,
             modelos=cfg.get("modelos_leitura_acerto"), log=self._log)
+        import tela_acerto
+        if cfg.get("mexer_no_setup", True) and sys.platform == "win32":
+            if tela_acerto.tem_ocr():
+                leitor.mao = tela_acerto.Mao(self.ferr.m.jogo_em_foco, leitor.nao_pode, log=self._log)
+            else:
+                self._log("[acerto] sem o leitor de tela local: a leitura vai pelo Gemini e eu nao mexo no setup")
         self.celular = None
         if cfg.get("painel_celular", True):
             import celular
@@ -641,8 +685,9 @@ class Engenheiro:
     def ler_acerto(self):
         """Botao 'Ler acerto' da janela."""
         r = self.ferr.leitor_acerto.iniciar()
-        self._log("[acerto] " + (r.get("erro") or "Abra a tela de acerto no jogo e passe por todas as abas, "
-                                 "parando uns 3 segundos em cada uma."))
+        self._log("[acerto] " + (r.get("erro") or "Abra a tela de setup do carro no jogo" + (
+            " e solte o mouse: eu passo pelas abas." if self.ferr.leitor_acerto.mao else
+            " e passe por todas as abas, parando uns 3 segundos em cada uma.")))
 
     def _mudar_personalidade(self, estilo):
         if estilo not in PERSONALIDADES:
@@ -734,10 +779,12 @@ class Engenheiro:
         if self.ptt_ativo:
             rt = types.RealtimeInputConfig(
                 automatic_activity_detection=types.AutomaticActivityDetection(disabled=True))
+        ctx = self.telemetria.contexto()
+        ctx = ("\n" + ctx + " Isso pode mudar: vale o que vier nas ferramentas e avisos.") if ctx else ""
         return types.LiveConnectConfig(
             response_modalities=[types.Modality.AUDIO],
             system_instruction=types.Content(parts=[types.Part(text=INSTRUCOES + "\n" + PERSONALIDADES.get(
-                self.cfg.get("personalidade", "calmo"), PERSONALIDADES["calmo"]))]),
+                self.cfg.get("personalidade", "calmo"), PERSONALIDADES["calmo"]) + ctx)]),
             speech_config=types.SpeechConfig(
                 language_code=self.cfg.get("idioma", "pt-BR"),
                 voice_config=types.VoiceConfig(
@@ -838,7 +885,8 @@ class Engenheiro:
                         except Exception as e:
                             r = {"erro": str(e)}
                         self._log(f"[{fc.name}] {json.dumps(r, ensure_ascii=False)[:200]}")
-                        respostas.append(types.FunctionResponse(id=fc.id, name=fc.name, response={"resultado": r}))
+                        respostas.append(types.FunctionResponse(id=fc.id, name=fc.name, response={
+                            "resultado": r, "sessao_atual": self.telemetria.contexto() or "sem dados do jogo"}))
                     await sessao.send_tool_response(function_responses=respostas)
 
     async def _avisos(self, sessao):
@@ -852,6 +900,9 @@ class Engenheiro:
                 self._log(f"[aviso] {ev}")
             if evs:  # o que chegou junto vai junto: uma fala so, em vez de uma por aviso
                 texto = "\n".join(f"[AVISO] {ev}" for ev in evs)
+                ctx = self.telemetria.contexto()
+                if ctx:
+                    texto = f"({ctx})\n{texto}"
                 await sessao.send_client_content(
                     turns=types.Content(role="user", parts=[types.Part(text=texto)]),
                     turn_complete=True)

@@ -92,7 +92,6 @@ class Coach:
         self.sessao = None
         self.quali_avisos = set()
         self.treino = None       # estado do treino guiado
-        self.treino_oferecido = False
 
     # ------------------------------------------------------------ gravacao
     def atualizar(self, tel, d):
@@ -248,11 +247,6 @@ class Coach:
         self.voltas, self.melhor, self.atual, self.feitas = [], None, None, None
         self.quali_avisos.clear()
         self.treino = None
-        if d.mSessionState == TREINO and not self.treino_oferecido:
-            self.treino_oferecido = True
-            tel.eventos.append("[treino] Sessao de treino livre detectada. Ofereca o treino guiado em uma frase: "
-                               "3 voltas de referencia, teste de consumo de 5 voltas e simulacao de corrida. "
-                               "So comece se o piloto aceitar (ferramenta treino_guiado acao=iniciar).")
 
     def treino_guiado(self, tel, d, acao):
         if acao == "iniciar":

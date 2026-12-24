@@ -13,6 +13,7 @@ import threading
 import time
 
 import ams2_shm as shm
+import dinamica
 
 TREINO, QUALI, CORRIDA = 1, 3, 5
 NAO_LARGOU, CORRENDO, TERMINOU = 1, 2, 3
@@ -134,7 +135,7 @@ class Memoria:
             "largada_posicao": p.mRacePosition, "carros": len(carros),
             "voltas": d.mLapsInEvent or None,
             "clima": {"chuva": round(d.mRainDensity, 2), "ar_c": round(d.mAmbientTemperature),
-                      "pista_c": round(d.mTrackTemperature)},
+                      "pista_c": dinamica.temp_pista(d)},
             "combustivel_litros": round(d.mFuelLevel * d.mFuelCapacity, 1),
         }
         reg = self.dados.get(self.chave) if self.chave else None

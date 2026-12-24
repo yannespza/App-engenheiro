@@ -171,7 +171,7 @@ class Dinamica:
             rodou = self.ant - getattr(tel.memoria, "ult_reacao", 0.0) < 10  # ja falou da rodada
             if f["dito"] and f["terra"] and normal and not rodou:
                 self._avisar(tel, "fora", f"[pilotagem] Saiu da pista {_onde(f['frac'], d)} e voltou. "
-                             "Pneus sujos: cuidado nas proximas curvas.", 90)
+                             "Pneus sujos: cuidado nas proximas curvas.", 240)
 
     def _ajudas(self, d, dt):
         v = self.volta
@@ -404,7 +404,7 @@ class Dinamica:
                          "Confira o ponto de freada na proxima volta.", 600)
 
     def clima(self, d):
-        r = {"ar_c": round(d.mAmbientTemperature), "pista_c": round(d.mTrackTemperature),
+        r = {"ar_c": round(d.mAmbientTemperature), "pista_c": temp_pista(d),
              "chuva_0_a_1": round(d.mRainDensity, 2), "vento_velocidade": round(d.mWindSpeed, 1)}
         if self.dir_reta is not None and d.mWindSpeed > 1:
             ang = math.degrees(math.atan2(d.mWindDirectionY, d.mWindDirectionX) - self.dir_reta) % 180
@@ -575,6 +575,12 @@ class Dinamica:
     def para_relatorio(self):
         return {"toques": len(self.toques), "saidas_de_pista": self.totais["saidas"],
                 "travadas": self.totais["travadas"], "largada": self.largada}
+
+
+def temp_pista(d):
+    """O jogo as vezes manda 0 na pista (visto com chuva): nesse caso nao ha medida."""
+    t = d.mTrackTemperature
+    return round(t) if abs(t) > 0.01 else "o jogo nao informou"
 
 
 def _onde(frac, d):

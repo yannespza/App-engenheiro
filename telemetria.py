@@ -12,6 +12,7 @@ import dinamica
 import memoria
 import relatorio
 import saude
+import sessoes
 import setores
 
 N_PONTOS_GAP = 100  # marcas por volta usadas para medir gaps entre carros
@@ -62,6 +63,7 @@ class Telemetria:
         self.dinamica = dinamica.Dinamica()
         self.campos = campos.Campos()
         self.acertos = acerto_carro.Acertos()
+        self.sessoes = sessoes.Sessoes()
         self.radio_ativo = True
         self.perda_box_padrao = None
         self._thread = None
@@ -136,6 +138,8 @@ class Telemetria:
                             del marcas[velho]
 
         n_ev = len(self.eventos)
+        self.sessoes.atualizar(self, d, agora)
+        n_livre = len(self.eventos)  # o aviso de troca de sessao sai mesmo com o radio quieto
         self.hist.atualizar(self, d, agora)
         try:
             self.coach.atualizar(self, d)
@@ -159,7 +163,8 @@ class Telemetria:
         except Exception as e:
             print("relatorio:", e)
         if not self.radio_ativo:
-            del self.eventos[n_ev:]  # radio espontaneo desligado: so guarda o historico
+            del self.eventos[n_livre:]  # radio espontaneo desligado: so guarda o historico
+        self.eventos[n_ev:] = [e for e in self.eventos[n_ev:] if sessoes.cabe(e, d.mSessionState)]
 
         # combustivel e tempo por volta do jogador
         j = self._jogador_idx(d)
@@ -304,7 +309,7 @@ class Telemetria:
                 "box_agendado": shm.nome_enum(shm.PIT_SCHEDULES, d.mPitSchedule),
                 "parada_obrigatoria_ate_volta": d.mEnforcedPitStopLap if d.mEnforcedPitStopLap > 0 else None,
                 "chuva": round(d.mRainDensity, 2),
-                "temp_pista_c": round(d.mTrackTemperature, 1),
+                "temp_pista_c": dinamica.temp_pista(d),
                 "temp_ar_c": round(d.mAmbientTemperature, 1),
             }
             r.update(self._combustivel(d))
@@ -442,6 +447,9 @@ class Telemetria:
             d = self.dados
             if d is None:
                 return self._sem_dados()
+            if not sessoes.e_corrida(d):
+                return {"erro": f"Nao existe estrategia de corrida agora: a sessao e {sessoes.nome(d)}.",
+                        "plano_da_sessao": self.sessoes.plano(self, d)}
             return corrida.estrategia(self, d, self.hist, self.perda_box_padrao)
 
     def analise_volta(self):
@@ -458,21 +466,33 @@ class Telemetria:
                 return self._sem_dados()
             return f(self, d, *a)
 
-    def acerto(self, relato="", sintoma=None, fase=None, velocidade=None):
-        def f(_t, d):
-            r = self.acertos.sugerir(self, d, relato, sintoma, fase, velocidade)
-            r["telemetria"] = self.saude.medidas_para_acerto(self, d)
-            return r
-        return self._com_dados(f)
+    def acerto(self, relato="", problemas=None):
+        return self._com_dados(lambda _t, d: self.acertos.pacote(self, d, relato, problemas))
+
+    @staticmethod
+    def tempo_restante_s(d):
+        return _tempo_restante_s(d)
+
+    def plano_da_sessao(self):
+        return self._com_dados(self.sessoes.plano)
+
+    def contexto(self):
+        """Sessao atual em uma frase, ou None sem dados do jogo."""
+        with self.lock:
+            return sessoes.contexto(self.dados) if self.dados is not None else None
 
     def acerto_atual(self):
         return self._com_dados(self.acertos.atual)
 
-    def mudanca_de_acerto(self, acao, args):
+    def anotar_acerto(self, acao, args):
         return self._com_dados(self.acertos.mudanca, acao, args)
 
     def modo_economia(self, ligar, meta=None):
-        return self._com_dados(self.saude.modo_economia, ligar, meta)
+        def f(_t, d):
+            if ligar and not sessoes.e_corrida(d):
+                return {"erro": f"Modo economia so faz sentido na corrida. A sessao e {sessoes.nome(d)}."}
+            return self.saude.modo_economia(self, d, ligar, meta)
+        return self._com_dados(f)
 
     def nova_meta(self, tipo, valor, voltas):
         return self._com_dados(self.saude.nova_meta, tipo, valor, voltas)

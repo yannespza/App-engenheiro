@@ -10,6 +10,7 @@
 Roda dentro do lock da Telemetria.
 """
 import ams2_shm as shm
+import sessoes
 
 CORRIDA = 5
 POS = ["DE", "DD", "TE", "TD"]
@@ -35,6 +36,7 @@ class Saude:
         self.feitas = None
         self.avisos = {}       # chave -> ultimo instante
         self.danos = None
+        self.dano_novo, self.dano_em = {}, 0.0
         self.desgaste_avisado = set()
         self.acum = None       # medias da volta atual
         self.ultima_volta = None
@@ -61,7 +63,7 @@ class Saude:
         if d.mSpeed > 15 and d.mPitMode == 0:
             self._acumular(d)
         self._temperaturas(tel, d, agora)
-        self._dano(tel, d)
+        self._dano(tel, d, agora)
 
     def _avisar(self, tel, chave, texto, agora, intervalo=90):
         if agora - self.avisos.get(chave, -1e9) >= intervalo:
@@ -81,7 +83,7 @@ class Saude:
             self._avisar(tel, "freio", f"[carro] Freio {POS[quente]} a {freios[quente]:.0f} graus. "
                          "Alivie a pressao no fim das freadas ou abra o duto no proximo box.", agora, 120)
 
-    def _dano(self, tel, d):
+    def _dano(self, tel, d, agora):
         atual = {"asa": d.mAeroDamage, "motor": d.mEngineDamage,
                  "suspensao": max(d.mSuspensionDamage[t] for t in range(4)),
                  "freio": max(d.mBrakeDamage[t] for t in range(4))}
@@ -91,10 +93,14 @@ class Saude:
         novos = {k: v for k, v in atual.items() if v - self.danos.get(k, 0) >= 0.05}
         if novos:
             self.danos = atual
+            self.dano_novo.update(novos)
+            self.dano_em = agora
+        elif self.dano_novo and agora - self.dano_em >= 2.5:
+            # espera a batida acabar para dar um aviso so, com o dano final
+            novos, self.dano_novo = {k: atual[k] for k in self.dano_novo}, {}
             partes = ", ".join(f"{k} {v * 100:.0f}%" for k, v in novos.items())
             grave = atual["asa"] >= 0.25 or atual["suspensao"] >= 0.2 or atual["motor"] >= 0.3
-            conselho = ("Vale considerar parar para reparar: confira com a estrategia quanto perde." if grave
-                        else "Da para seguir, fique de olho no equilibrio.")
+            conselho = sessoes.conselho_de_dano(d, grave)
             quem = tel.dinamica.ultimo_toque()
             com = f" no toque com {quem}" if quem else ""
             tel.eventos.append(f"[dano] Dano novo{com}: {partes}. {conselho}")

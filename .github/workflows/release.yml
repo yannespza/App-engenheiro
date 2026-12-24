@@ -36,7 +36,7 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onedir --windowed --name "AMS2 Engenheiro" `
             --add-data "config.json;." `
             --collect-all sounddevice --collect-all google.genai `
-            --hidden-import pydirectinput --hidden-import keyboard --hidden-import pygame --hidden-import PIL.ImageGrab `
+            --hidden-import pydirectinput --hidden-import keyboard --hidden-import pygame --hidden-import PIL.ImageGrab --hidden-import tela_acerto --collect-all rapidocr_onnxruntime `
             engenheiro.py
 
       - name: Gerar instalador (Inno Setup)

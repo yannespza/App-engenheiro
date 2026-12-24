@@ -4,3 +4,4 @@ pydirectinput
 keyboard
 pygame-ce
 pillow
+rapidocr-onnxruntime==1.4.4

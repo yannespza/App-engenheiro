@@ -1,14 +1,12 @@
-"""Le o acerto do carro na tela do AMS2, sugere mudancas pelo relato do piloto e ve se funcionaram (v0.17).
+"""Le e muda o acerto do carro na tela do AMS2, a partir do relato do piloto, e ve se funcionou (v0.18).
 
 O jogo grava os acertos em arquivos criptografados (.vts) e a memoria compartilhada so traz alguns ajustes
 (asas, distribuicao de freio, pressoes, altura). Por isso a leitura e pela tela:
 
-- LeitorAcerto: quando o piloto pede, olha a janela do AMS2 (e so ela, so com o jogo em foco) enquanto ele passa
-  pelas abas da tela de acerto, e manda cada aba nova para o Gemini transcrever os valores.
-- Acertos: guarda em acertos.json os valores por pista e carro, o historico de mudancas e o resultado de cada uma.
-  Depois de uma mudanca, compara 3 voltas limpas com as de antes.
-
-Nada aqui aperta teclas: quem muda o acerto e o piloto.
+- LeitorAcerto: com a tela de acerto aberta, assume o mouse, passa pelas abas, le os valores e aplica o pacote de
+  mudancas, conferindo cada valor na tela (tela_acerto.py). Sem o OCR local, cai na leitura antiga pelo Gemini.
+- Acertos: guarda em acertos.json os valores por pista e carro, monta o pacote (conhecimento.py), guarda o historico e o
+  resultado. Depois de uma mudanca, compara 3 voltas limpas com as de antes.
 """
 import io
 import json
@@ -19,6 +17,8 @@ import time
 import unicodedata
 
 import ams2_shm as shm
+import conhecimento
+import sessoes
 
 EIXOS = ("DE", "DD", "TE", "TD", "frente", "tras", "carro")
 FRENTE, TRAS = {"frente", "DE", "DD"}, {"tras", "TE", "TD"}
@@ -38,25 +38,28 @@ def _fmt(seg):
 # ---------------------------------------------------------------- parametros
 # chave: (nome falado, expressao que acha o nome na tela em portugues ou ingles). A ordem importa.
 PARAMETROS = [
-    ("batente", "batente", r"batente|bump ?stop|bump rubber|packer|calco"),
+    ("mola3", "terceira mola", r"(^3|terceir|third).{0,4}(mola|spring|elemento)|heave"),
+    ("batente", "batente", r"casquilho|batente|bump ?stop|bump rubber|packer|calco"),
     ("duto_freio", "duto de freio", r"duto|brake duct|(refriger|ventil|resfri|arrefec).*(freio|trav)"),
-    ("freio_dist", "distribuicao de freio", r"(distribui|balanco|equilibrio|bias|balance).*(fre|brake|trav)|brake (bias|balance)"),
+    ("freio_motor", "freio motor", r"fre\w* (do )?motor|engine brak"),
+    ("freio_dist", "distribuicao de freio", r"(distr|balanco|equilibrio|bias|balance).*(fre|brake|trav)|brake (bias|balance)"),
     ("freio_pressao", "pressao de freio", r"(press|forca).*(fre|trav)|brake (pressure|force)"),
     ("pressao_pneu", "pressao dos pneus", r"\bpress"),
     ("camber", "camber", r"camber|cambagem"),
     ("caster", "caster", r"caster|avanco"),
     ("convergencia", "convergencia", r"converg|diverg|\btoe\b"),
+    ("peso_long", "distribuicao de peso", r"peso long|weight.*(long|dist)"),
     ("dif_preload", "pre-carga do diferencial", r"pre.?carga|preload|pre-?tensao"),
-    ("dif_discos", "discos do diferencial", r"(disco|embreage|clutch).*|plates"),
+    ("dif_discos", "discos do diferencial", r"embreagens|disco|clutches|plates"),
     ("dif_power", "rampa de aceleracao do diferencial", r"power|(rampa|bloqueio|trava|angulo|dif).*\bacelera|drive ramp"),
     ("dif_coast", "rampa de desaceleracao do diferencial", r"coast|(rampa|bloqueio|trava|angulo|dif).*(desacelera|retenc|inercia)"),
     ("barra", "barra estabilizadora", r"barra|roll ?bar|anti.?rol|estabiliz"),
-    ("amort_comp_lenta", "compressao lenta do amortecedor", r"(lent|slow).*(compress|bump)|(compress|bump).*(lent|slow)"),
-    ("amort_comp_rapida", "compressao rapida do amortecedor", r"(rapid|fast).*(compress|bump)|(compress|bump).*(rapid|fast)"),
+    ("amort_comp_lenta", "compressao lenta do amortecedor", r"(lent|slow|suave).*(compress|bump)|(compress|bump).*(lent|slow|suave)"),
+    ("amort_comp_rapida", "compressao rapida do amortecedor", r"(rapid|fast|rigid).*(compress|bump)|(compress|bump).*(rapid|fast|rigid)"),
     ("amort_ret_lenta", "retorno lento do amortecedor", r"(lent|slow).*(retorn|rebound|exten|disten)|(retorn|rebound|exten|disten).*(lent|slow)"),
     ("amort_ret_rapida", "retorno rapido do amortecedor", r"(rapid|fast).*(retorn|rebound|exten|disten)|(retorn|rebound|exten|disten).*(rapid|fast)"),
     ("mola", "mola", r"\bmolas?\b|spring|rigidez"),
-    ("altura", "altura", r"altura|ride ?height"),
+    ("altura", "altura", r"altura|distancia do solo|ride ?height|ground clearance"),
     ("asa", "asa", r"\basas?\b|aerofolio|wing|spoiler|downforce"),
     ("radiador", "abertura do radiador", r"radiador|radiator"),
     ("marcha_final", "relacao final", r"(relacao|marcha|transmissao).*final|final (drive|ratio)"),
@@ -66,7 +69,7 @@ PARAMETROS = [
 NOMES = {k: n for k, n, _ in PARAMETROS}
 _RX = [(k, re.compile(rx)) for k, _, rx in PARAMETROS]
 SEM_EIXO = {"freio_dist", "freio_pressao", "dif_preload", "dif_discos", "dif_power", "dif_coast", "radiador",
-            "marcha_final", "tc", "abs"}
+            "marcha_final", "tc", "abs", "freio_motor", "peso_long"}
 # o que quer dizer subir e descer cada ajuste
 SENTIDO = {
     "asa": ("mais asa", "menos asa"), "barra": ("mais dura", "mais mole"), "mola": ("mais dura", "mais mole"),
@@ -78,126 +81,33 @@ SENTIDO = {
     "dif_preload": ("mais pre-carga", "menos pre-carga"), "batente": ("mais longo ou mais duro", "mais curto ou mais mole"),
     "convergencia": ("mais fechada", "mais aberta"), "radiador": ("mais aberto", "mais fechado"),
     "marcha_final": ("mais curta", "mais longa"), "tc": ("um nivel a mais", "um nivel a menos"),
-    "abs": ("um nivel a mais", "um nivel a menos"),
+    "abs": ("um nivel a mais", "um nivel a menos"), "freio_motor": ("segura menos", "segura mais"),
+    "peso_long": ("mais peso na frente", "mais peso atras"),
 }
 DUREZA = ("mais duro", "mais mole")
-# nestes, um clique vale 1 quando o valor na tela e um inteiro pequeno
-PASSO_1 = {"asa", "barra", "tc", "abs", "amort_comp_lenta", "amort_comp_rapida", "amort_ret_lenta", "amort_ret_rapida"}
-
 
 def classificar(nome):
     n = _norm(nome)
     return next((k for k, rx in _RX if rx.search(n)), None)
 
 
-# ---------------------------------------------------------------- sintomas
-# (parametro, eixo, +1/-1, fase ou None, velocidade ou None, por que)
-SINTOMAS = {
-    "saindo_de_frente": [
-        ("freio_dist", None, -1, "entrada", None, "alivia os pneus da frente na freada"),
-        ("dif_coast", None, +1, "entrada", None, "menos trava sem acelerador deixa o carro girar"),
-        ("barra", "frente", -1, "entrada", None, "mais aderencia na frente"),
-        ("asa", "frente", +1, None, "alta", "em curva rapida o equilibrio vem da asa"),
-        ("asa", "tras", -1, "meio", "alta", "joga o equilibrio para a frente, com menos arrasto"),
-        ("barra", "frente", -1, "meio", "baixa", "mais aderencia na frente em curva lenta"),
-        ("barra", "tras", +1, "meio", "baixa", "ajuda a traseira a girar"),
-        ("mola", "frente", -1, "meio", None, "mais aderencia mecanica na frente"),
-        ("camber", "frente", -1, "meio", None, "so se a borda de fora do pneu estiver mais quente"),
-        ("dif_power", None, +1, "saida", None, "menos trava ao acelerar para nao empurrar a frente"),
-        ("mola", "tras", +1, "saida", None, "a traseira afunda menos e a frente nao levanta"),
-        ("dif_preload", None, -1, "saida", None, "diferencial mais livre em curva lenta"),
-    ],
-    "saindo_de_traseira": [
-        ("freio_dist", None, +1, "entrada", None, "estabiliza a traseira na freada"),
-        ("dif_coast", None, -1, "entrada", None, "mais trava sem acelerador segura a traseira"),
-        ("dif_preload", None, +1, "entrada", None, "traseira mais estavel ao soltar o acelerador"),
-        ("asa", "tras", +1, None, "alta", "em curva rapida o equilibrio vem da asa"),
-        ("barra", "tras", -1, "meio", None, "mais aderencia atras"),
-        ("barra", "frente", +1, "meio", None, "joga o equilibrio para tras"),
-        ("mola", "tras", -1, "meio", None, "mais aderencia mecanica atras"),
-        ("mola", "tras", -1, "saida", None, "poe mais peso na traseira ao acelerar"),
-        ("barra", "tras", -1, "saida", None, "a roda de dentro apoia melhor"),
-        ("dif_power", None, +1, "saida", None, "se as duas rodas escapam juntas de uma vez"),
-        ("tc", None, +1, "saida", None, "se o carro tiver"),
-    ],
-    "patinando_na_saida": [
-        ("dif_power", None, -1, None, None, "se e a roda de dentro que patina"),
-        ("dif_preload", None, +1, None, None, "traciona melhor em curva lenta"),
-        ("mola", "tras", -1, None, None, "poe mais peso na traseira"),
-        ("barra", "tras", -1, None, None, "a roda de dentro apoia melhor"),
-        ("tc", None, +1, None, None, "se o carro tiver"),
-        ("asa", "tras", +1, None, "alta", "mais apoio em curva rapida"),
-    ],
-    "travando_a_frente": [
-        ("freio_dist", None, -1, None, None, "tira freio de quem esta travando"),
-        ("freio_pressao", None, -1, None, None, "mais margem ate travar"),
-    ],
-    "travando_a_traseira": [
-        ("freio_dist", None, +1, None, None, "tira freio de quem esta travando"),
-        ("dif_coast", None, -1, None, None, "segura a traseira na freada"),
-        ("freio_pressao", None, -1, None, None, "mais margem ate travar"),
-    ],
-    "instavel_na_freada": [
-        ("freio_dist", None, +1, None, None, "tira freio de tras"),
-        ("dif_coast", None, -1, None, None, "mais trava sem acelerador"),
-        ("altura", "tras", -1, None, None, "menos peso indo para a frente"),
-        ("asa", "tras", +1, None, "alta", "mais apoio no comeco da freada"),
-    ],
-    "freando_pouco": [
-        ("freio_pressao", None, +1, None, None, "se as rodas nao travam nunca"),
-        ("duto_freio", None, +1, None, None, "se o freio passa da temperatura"),
-        ("duto_freio", None, -1, None, None, "se o freio esta frio"),
-    ],
-    "sem_velocidade_de_reta": [
-        ("asa", "tras", -1, None, None, "menos arrasto; baixe a dianteira junto para manter o equilibrio"),
-        ("asa", "frente", -1, None, None, "mantem o equilibrio com a traseira"),
-        ("marcha_final", None, -1, None, None, "so se bate no limitador na ultima marcha"),
-        ("radiador", None, -1, None, None, "menos arrasto, se a temperatura do motor deixar"),
-    ],
-    "raspando_no_chao": [
-        ("altura", "frente", +1, None, None, "suba os dois eixos juntos para manter o equilibrio"),
-        ("altura", "tras", +1, None, None, "suba os dois eixos juntos"),
-        ("mola", "frente", +1, None, None, "afunda menos com a carga da asa"),
-        ("batente", "frente", +1, None, None, "segura o fim do curso"),
-    ],
-    "quicando": [
-        ("amort_ret_lenta", "tras", +1, None, None, "controla a volta da mola"),
-        ("amort_ret_lenta", "frente", +1, None, None, "controla a volta da mola"),
-        ("mola", "tras", -1, None, None, "menos energia para devolver"),
-    ],
-    "ruim_nas_zebras": [
-        ("amort_comp_rapida", "frente", -1, None, None, "engole a zebra"),
-        ("amort_comp_rapida", "tras", -1, None, None, "engole a zebra"),
-        ("mola", "tras", -1, None, None, "carro menos arisco nas ondulacoes"),
-        ("altura", "frente", +1, None, None, "so se estiver batendo embaixo"),
-    ],
-    "lento_para_responder": [
-        ("barra", "frente", +1, None, None, "responde mais rapido (perde um pouco de aderencia na frente)"),
-        ("mola", "frente", +1, None, None, "menos rolagem"),
-        ("convergencia", "frente", -1, None, None, "entra mais rapido na curva"),
-        ("amort_comp_lenta", "frente", +1, None, None, "apoia mais cedo"),
-    ],
-    "nervoso_demais": [
-        ("barra", "tras", -1, None, None, "traseira mais calma"),
-        ("asa", "tras", +1, None, "alta", "mais apoio atras"),
-        ("convergencia", "tras", +1, None, None, "traseira mais estavel na reta"),
-        ("dif_coast", None, -1, None, None, "mais estavel ao soltar o acelerador"),
-    ],
-    "pneu_frio": [
-        ("pressao_pneu", None, -1, None, None, "o pneu trabalha mais e esquenta"),
-        ("camber", "frente", -1, None, None, "mais carga na borda de dentro"),
-    ],
-    "pneu_superaquecendo": [
-        ("pressao_pneu", None, +1, None, None, "se as bordas estao mais quentes que o meio"),
-        ("pressao_pneu", None, -1, None, None, "se o meio esta mais quente que as bordas"),
-        ("camber", None, +1, None, None, "se a borda de dentro esta bem mais quente"),
-    ],
-}
+SINTOMAS = conhecimento.SINTOMAS
 
 
 # ---------------------------------------------------------------- captura da tela
 class SemTela(Exception):
     pass
+
+
+def _dpi_real(u):
+    """Coordenadas em pixels de verdade nesta thread, mesmo com escala do Windows acima de 100%."""
+    import ctypes
+    try:
+        u.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        u.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    except Exception:
+        pass
 
 
 def capturar_jogo():
@@ -211,12 +121,7 @@ def capturar_jogo():
     u.GetForegroundWindow.restype = wintypes.HWND
     u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     u.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
-    try:  # coordenadas em pixels de verdade, mesmo com escala do Windows acima de 100%
-        u.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
-        u.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
-        u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
-    except Exception:
-        pass
+    _dpi_real(u)
     h = u.GetForegroundWindow()
     r, p = wintypes.RECT(), wintypes.POINT(0, 0)
     if not h or not u.GetClientRect(h, ctypes.byref(r)) or not u.ClientToScreen(h, ctypes.byref(p)):
@@ -268,43 +173,156 @@ class LeitorAcerto:
     MAX_LEITURAS = 16
     INTERVALO_S = 4.0     # respeita o limite do plano gratis
 
-    def __init__(self, tel, acertos, cliente, jogo_em_foco, modelos=None, log=print, capturar=capturar_jogo):
+    def __init__(self, tel, acertos, cliente, jogo_em_foco, modelos=None, log=print, capturar=capturar_jogo, mao=None):
         self.tel, self.acertos, self.cliente, self.jogo_em_foco = tel, acertos, cliente, jogo_em_foco
         self.modelos = list(modelos or ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"])
-        self.log, self.capturar = log, capturar
+        self.log, self.capturar, self.mao = log, capturar, mao
         self.ativo = False
         self._cancelar = threading.Event()
         self._trava = threading.Lock()
 
     def iniciar(self):
+        """Ferramenta ler_acerto."""
+        return self._comecar(self._ler_abas if not self.mao else self._ler_sozinho,
+                             "Leitura ligada por 3 minutos. Peca ao piloto para abrir a tela de setup" + (
+                                 ". Eu passo pelas abas sozinho: ele so precisa soltar o mouse." if self.mao else
+                                 " e passar por todas as abas, parando uns 3 segundos em cada.") + " Aviso quando terminar.")
+
+    def aplicar(self, acao, ajustes=None):
+        """Ferramenta aplicar_acerto: muda os valores na tela do jogo e confere. Responde na hora e avisa no fim."""
+        if not self.mao:
+            return {"erro": "Neste PC nao consigo mexer na tela de setup. Dite os valores para o piloto mudar."}
+        if acao == "valores" and not ajustes:
+            return {"erro": "Faltou dizer quais ajustes e valores."}
+        if acao == "pacote" and not self.acertos.problemas:
+            return {"erro": "Ainda nao ha pacote. Chame acerto com os problemas que o piloto contou."}
+        return self._comecar(lambda chave: self._mudar_sozinho(chave, acao, ajustes),
+                             "Comecando. AINDA NAO MUDEI NADA: diga so que vai mexer e que ele solte o mouse, com a tela de "
+                             "setup aberta. O aviso [acerto] diz o que mudou de verdade; so entao confirme.")
+
+    def _comecar(self, trabalho, obs):
         with self._trava:
             if self.ativo:
-                return {"ok": True, "obs": "Ja estou lendo. Passe pelas abas da tela de acerto."}
+                return {"ok": False, "obs": "Ja estou trabalhando na tela de setup. Espere o aviso [acerto]."}
             chave = self.acertos.chave_atual(self.tel)
             if not chave:
-                return {"erro": "O jogo nao diz qual e o carro e a pista. Entre numa sessao e abra a tela de acerto."}
+                return {"erro": "O jogo nao diz qual e o carro e a pista. Entre numa sessao e abra a tela de setup."}
+            with self.tel.lock:
+                if self._na_pista(self.tel.dados):
+                    return {"erro": "O carro esta na pista. Mude o acerto so na garagem, com a tela de setup aberta."}
             self.ativo = True
             self._cancelar.clear()
-        threading.Thread(target=self._rodar, args=(chave,), daemon=True).start()
-        return {"ok": True, "obs": "Leitura ligada por 3 minutos. Peca ao piloto para abrir a tela de acerto do jogo e "
-                                   "passar por todas as abas, parando uns 3 segundos em cada. Aviso quando terminar."}
+            if self.mao:
+                self.mao.cancelar.clear()
+        threading.Thread(target=self._rodar, args=(trabalho, chave), daemon=True).start()
+        return {"ok": True, "obs": obs}
 
     def parar(self):
         self._cancelar.set()
+        if self.mao:
+            self.mao.cancelar.set()
         return {"ok": True}
 
     def _evento(self, texto):
         with self.tel.lock:
             self.tel.eventos.append(texto)
 
-    def _rodar(self, chave):
+    def _rodar(self, trabalho, chave):
         try:
-            self._ler_abas(chave)
+            if self.mao and self.mao.mouse:
+                self.mao.mouse.preparar()
+            trabalho(chave)
         except Exception as e:
-            self.log(f"[acerto] leitura parou: {type(e).__name__}: {e}")
-            self._evento("[acerto] Nao consegui ler a tela de acerto por um erro. Peca para o piloto falar os valores.")
+            self.log(f"[acerto] parou: {type(e).__name__}: {e}")
+            if type(e).__name__ == "Parou":
+                self._evento(f"[acerto] Parei: {e}. Conte isso em uma frase.")
+            else:
+                self._evento("[acerto] Deu erro na tela de setup e nao terminei. Peca para o piloto falar os valores.")
         finally:
             self.ativo = False
+
+    @staticmethod
+    def _na_pista(d):
+        return d is not None and d.mGameState == 2 and d.mPitMode == 0 and d.mSpeed > 3
+
+    def nao_pode(self):
+        """Motivo para nao mexer no mouse agora, ou None."""
+        with self.tel.lock:
+            return "o carro esta na pista" if self._na_pista(self.tel.dados) else None
+
+    def _esperar_tela(self):
+        """Espera o piloto abrir a tela de setup. Devolve False se o tempo acabou."""
+        inicio, avisou = time.monotonic(), False
+        while time.monotonic() - inicio < self.DURACAO_S and not self._cancelar.is_set():
+            if self.jogo_em_foco():
+                try:
+                    if self.mao.leitor.aberta(self.mao.capturar()):
+                        return True
+                except (SemTela, OSError) as e:
+                    self.log(f"[acerto] captura: {e}")
+            if not avisou and time.monotonic() - inicio > 8:
+                avisou = True
+                self._evento("[acerto] Ainda nao vejo a tela de setup. Peca para ele abrir a tela de setup do carro na garagem.")
+            time.sleep(1.0)
+        if not self._cancelar.is_set():
+            self._evento("[acerto] O tempo acabou e a tela de setup nao apareceu. Nada foi mudado. Ele pode pedir de novo.")
+        return False
+
+    def _ler_sozinho(self, chave):
+        if self._esperar_tela():
+            self._evento(self.acertos.concluir(self._passar_abas(chave), self.tel))
+
+    def _passar_abas(self, chave):
+        sessao = self.acertos.nova_leitura(chave)
+        sessao.local = True
+        for t in self.mao.ler_tudo():
+            sessao.juntar(t.para_leitura())
+            self.log(f"[acerto] li {t.aberta}: {len(t.linhas)} ajustes")
+        return sessao
+
+    def _mudar_sozinho(self, chave, acao, ajustes):
+        if not self._esperar_tela():
+            return
+        ac_ = self.acertos
+        with self.tel.lock:
+            lido = bool(ac_._reg(chave)["itens"]) and ac_._reg(chave).get("leitor") == "local"
+        if not lido:
+            ac_.concluir(self._passar_abas(chave), self.tel)
+        erros = []
+        with self.tel.lock:
+            reg = ac_._reg(chave)
+            if acao == "desfazer":
+                lista = ac_.desfazer(reg)
+            elif acao == "valores":
+                lista, erros = ac_.explicitos(reg, ajustes)
+            else:
+                lista = ac_._montar(reg, ac_.problemas, self.tel.saude.medidas_para_acerto(self.tel, self.tel.dados))
+        if not lista:
+            self._evento("[acerto] Nao mudei nada: " + ("; ".join(erros) or ("nao ha pacote para desfazer" if acao == "desfazer"
+                         else "nenhum ajuste deste carro ajuda nisso")) + ".")
+            return
+        parou = None
+        try:
+            feitas = self.mao.aplicar(lista)
+        except Exception as e:
+            feitas, parou = getattr(e, "feitas", []), str(e)
+            self.log(f"[acerto] {type(e).__name__}: {e}")
+        certas = ac_.registrar_aplicadas(self.tel, chave, feitas, desfez=acao == "desfazer" and not parou)
+        erros += [f"{f['nome']}: {f.get('erro') or f.get('obs')}" for f in _por_lado([f for f in feitas if not f.get("ok")])]
+        if parou:
+            erros.append(f"parei no meio porque {parou}; faltaram {max(0, len(_por_lado(lista)) - len(_por_lado(feitas)))} ajustes")
+        if certas:
+            texto = "[acerto] MUDADO NA TELA E CONFERIDO: " + "; ".join(certas) + "."
+        else:
+            texto = "[acerto] Nada mudou na tela."
+        if erros:
+            texto += " Nao consegui: " + "; ".join(erros) + "."
+        if parou:
+            texto += " Conte onde parou e ofereca continuar ou desfazer."
+        elif certas:
+            texto += (" Diga isso em uma ou duas frases, com o que ele deve sentir, e mande sair para 3 voltas limpas."
+                      if acao != "desfazer" else " Diga que o acerto voltou ao que era.")
+        self._evento(texto)
 
     def _ler_abas(self, chave):
         sessao = self.acertos.nova_leitura(chave)
@@ -443,6 +461,7 @@ class Acertos:
             except Exception:
                 self.dados = {}
         self.chave = None
+        self.problemas, self.proposta = [], []
         self.limpar()
 
     def limpar(self):
@@ -494,6 +513,7 @@ class Acertos:
             else:
                 itens = leitura.itens
             reg["itens"], reg["lido_em"] = itens, time.strftime("%Y-%m-%d %H:%M")
+            reg["leitor"] = "local" if getattr(leitura, "local", False) else "gemini"
             reg["completo"] = not faltam or (reg["completo"] and bool(antes))
             texto = f"[acerto] Acerto lido: {len(leitura.itens)} valores em {len(leitura.abas_lidas)} abas"
             texto += f". Ficaram sem ler: {', '.join(faltam)}." if faltam else "."
@@ -511,10 +531,26 @@ class Acertos:
         return texto + " Confirme em uma frase e pergunte o que ele quer melhorar no carro."
 
     # ------------------------------------------------------------ consulta dos valores
+    @staticmethod
+    def _principais(reg):
+        """Itens sem os repetidos da pagina avancada e sem batente e amortecedor da 3a mola (que tem o mesmo nome)."""
+        itens = list(reg["itens"].values())
+        terceira = {it["aba"] for it in itens if classificar(it["nome"]) == "mola3"}
+        normais = {classificar(it["nome"]) for it in itens if "avancad" not in _norm(it["aba"])}
+        r = []
+        for it in itens:
+            p = classificar(it["nome"])
+            if "avancad" in _norm(it["aba"]) and p in normais:
+                continue
+            if it["aba"] in terceira and it["eixo"] in ("frente", "tras") and p and (p == "batente" or p.startswith("amort")):
+                continue
+            r.append(it)
+        return r
+
     def _achar(self, reg, param, eixo):
         """Itens da tela que sao esse parametro nesse eixo."""
         r = []
-        for it in reg["itens"].values():
+        for it in self._principais(reg):
             if classificar(it["nome"]) != param:
                 continue
             if eixo and param not in SEM_EIXO and _eixo_item(it) not in (eixo, None):
@@ -537,60 +573,131 @@ class Acertos:
         return {"lido_em": reg["lido_em"], "completo": reg["completo"], "acerto": self.compacto(reg),
                 "mudancas_recentes": [_resumo_mudanca(m) for m in reg["mudancas"][-5:]]}
 
-    # ------------------------------------------------------------ sugestoes
-    def sugerir(self, tel, d, relato, sintoma, fase, velocidade):
-        """Ferramenta acerto: junta relato, valores lidos, telemetria e o que ja foi testado."""
+    # ------------------------------------------------------------ pacote de mudancas
+    def pacote(self, tel, d, relato, problemas):
+        """Ferramenta acerto: do relato ao pacote de mudancas, com valor atual e novo de cada uma."""
         reg = self.dados.get(self._chave(d) or "") or {"itens": {}, "completo": False, "lido_em": None, "mudancas": []}
-        r = {"relato": relato, "sintoma": sintoma, "fase": fase, "velocidade_da_curva": velocidade}
-        regras = SINTOMAS.get(sintoma, [])
-        escolhidas = [x for x in regras if (not fase or x[3] in (None, fase)) and (not velocidade or x[4] in (None, velocidade))]
-        sug, piorou, ausentes = [], [], []
-        for param, eixo, sentido, f, vel, motivo in escolhidas:
-            nome = NOMES[param] + ({"frente": " da frente", "tras": " de tras"}.get(eixo, ""))
-            texto = SENTIDO.get(param, DUREZA)[0 if sentido > 0 else 1]
-            if self._ja_piorou(reg, param, eixo, sentido):
-                piorou.append(f"{nome}: {texto}")
-                continue
-            itens = self._achar(reg, param, eixo)
-            if not itens and reg["completo"]:
-                ausentes.append(nome)
-                continue
-            s = {"ajuste": nome, "mudar_para": texto, "por_que": motivo}
-            if f and not fase:
-                s["se_for_na"] = f
-            if vel and not velocidade:
-                s["se_for_curva_de"] = f"{vel} velocidade"
-            if itens:
-                s["valor_atual"] = _juntar_valores(itens)
-                novo = _um_clique(param, itens, sentido)
-                s["valor_novo"] = novo if novo else "um clique nesse sentido"
-            else:
-                s["valor_atual"] = "nao lido"
-            sug.append(s)
-        r["sugestoes"] = sug
+        problemas = [p for p in problemas or [] if isinstance(p, dict) and p.get("sintoma") in SINTOMAS]
+        self.problemas = problemas
+        medidas = tel.saude.medidas_para_acerto(tel, d)
+        self.proposta = self._montar(reg, problemas, medidas)
+        r = {"relato": relato, "problemas": problemas, "pacote": [_resumo_ajuste(x) for x in _por_lado(self.proposta)]}
+        piorou = [f"{NOMES[p]}{_LADO.get(e, '')}: {SENTIDO.get(p, DUREZA)[0 if s > 0 else 1]}"
+                  for p, e, s in sorted(self._historico(reg)[0], key=str)]
         if piorou:
             r["ja_testado_e_piorou"] = piorou
-        if ausentes:
-            r["nao_achei_na_tela_deste_carro"] = sorted(set(ausentes))
         if reg["itens"]:
             r["acerto_lido_em"] = reg["lido_em"]
-            r["acerto_do_carro"] = self.compacto(reg)
-            r["mudancas_recentes"] = [_resumo_mudanca(m) for m in reg["mudancas"][-4:]]
         else:
-            r["acerto_do_carro"] = "ainda nao lido: ofereca ler_acerto para dizer os valores exatos"
-        r["como_responder"] = ("Escolha UMA mudanca (no maximo duas), a que o relato e os dados da telemetria mais apoiam, e "
-                               "diga o valor atual e o novo. Nao sugira ajuste que nao aparece no acerto do carro. Se "
-                               "faltar saber a fase da curva ou se e curva rapida ou lenta, pergunte antes. Quando ele "
-                               "disser que mudou, chame mudanca_de_acerto.")
+            r["obs"] = "Acerto ainda nao lido: aplicar_acerto le a tela sozinho antes de mudar, e ai o pacote sai com valores."
+        r["mudancas_recentes"] = [_resumo_mudanca(m) for m in reg["mudancas"][-6:]]
+        r["telemetria"] = medidas
+        r["principios"] = conhecimento.PRINCIPIOS
+        if sessoes.e_corrida(d):
+            r["pacote"] = [x for x in r["pacote"] if x["ajuste"] == NOMES["freio_dist"]]
+            r["como_responder"] = ("Na corrida o acerto esta fechado. Sugira so o que da para mudar no volante (distribuicao de "
+                                   "freio, controle de tracao, freio motor) ou o jeito de pilotar, e diga que o resto fica "
+                                   "para o proximo treino.")
+        elif not problemas:
+            r["como_responder"] = ("Falta entender o problema. Pergunte em uma frase: acontece na entrada, no meio ou na "
+                                   "saida, e em curva lenta ou rapida?")
+        elif not self.proposta and reg["itens"]:
+            r["como_responder"] = "Nao achei mudanca boa para isso neste carro. Diga por que e pergunte mais detalhes."
+        else:
+            r["como_responder"] = ("Diga o pacote inteiro em uma ou duas frases, com os valores e o efeito esperado. Se o carro "
+                                   "esta parado, chame aplicar_acerto agora, sem pedir licenca de novo. Se esta na pista, "
+                                   "mande voltar para a garagem e abrir a tela de setup.")
         return r
 
-    @staticmethod
-    def _ja_piorou(reg, param, eixo, sentido):
+    def _historico(self, reg):
+        """O que ja piorou: (sozinho, dentro de um pacote). Vale a ultima avaliacao de cada ajuste."""
+        vistos, sozinho, junto_ = set(), set(), set()
         for m in reversed(reg["mudancas"]):
-            if m.get("param") == param and m.get("sentido") and (param in SEM_EIXO or m.get("lado") in (eixo, None)):
-                if m.get("resultado"):  # vale a ultima avaliada
-                    return m["resultado"] == "piorou" and m["sentido"] == sentido
-        return False
+            k = (m.get("param"), None if m.get("param") in SEM_EIXO else m.get("lado"))
+            if not k[0] or not m.get("sentido") or not m.get("resultado") or k in vistos:
+                continue
+            vistos.add(k)
+            if m["resultado"] == "piorou":
+                outros = [x for x in reg["mudancas"] if x is not m and x.get("sentido") and x.get("antes") == m.get("antes")
+                          and x.get("resultado") == "piorou" and (x.get("param"), x.get("lado")) != (m["param"], m.get("lado"))]
+                (junto_ if outros else sozinho).add((*k, m["sentido"]))
+        return sozinho, junto_
+
+    def _montar(self, reg, problemas, medidas):
+        """Lista de ajustes concretos: aba, nome, eixo, de, para, destino."""
+        lido = bool(reg["itens"])
+        sozinho, junto_ = self._historico(reg)
+        r = []
+
+        def por(param, eixo, sentido, dose, motivo):
+            for lado in (("frente", "tras") if eixo == "os dois" else (eixo,)):
+                for it in self._achar(reg, param, lado):
+                    novo = conhecimento.valor_novo(param, it["valor"], sentido, dose)
+                    if novo is not None:
+                        r.append({"param": param, "lado": lado, "aba": it["aba"], "nome": it["nome"], "eixo": it["eixo"],
+                                  "de": it["valor"], "para": _escrever(it["valor"], novo), "destino": novo,
+                                  "esperado": _numero(it["valor"]), "sentido": sentido, "por_que": motivo})
+                if not lido:
+                    r.append({"param": param, "lado": lado, "sentido": sentido, "por_que": motivo})
+        for m in conhecimento.montar_pacote(problemas, lambda p, e: not lido or bool(self._achar(reg, p, e)),
+                                            bloqueados=sozinho, evitar=junto_):
+            por(m["param"], m["eixo"], m["sentido"], m["dose"], m["por_que"])
+        if problemas:
+            for param, eixo, sentido, motivo in _pelos_pneus(medidas, {p["sintoma"] for p in problemas}):
+                if (param, eixo, sentido) not in sozinho:
+                    por(param, eixo, sentido, 1, motivo)
+        return r
+
+    def explicitos(self, reg, ajustes):
+        """Valores que o piloto ditou, como 'poe asa traseira 22'. Devolve (lista, erros)."""
+        r, erros = [], []
+        for a in ajustes or []:
+            nome, eixo = str(a.get("ajuste") or ""), a.get("eixo") if a.get("eixo") in EIXOS else None
+            param = classificar(nome)
+            lado = _eixo_item({"nome": nome, "eixo": eixo or "carro"})
+            itens = [it for it in self._principais(reg) if _norm(it["nome"]) == _norm(nome)]
+            itens = [it for it in itens if not lado or _eixo_item(it) in (lado, None)] or (self._achar(reg, param, lado) if param else [])
+            if eixo in ("DE", "DD", "TE", "TD"):
+                itens = [it for it in itens if it["eixo"] == eixo] or itens
+            valor, var = _numero(a.get("valor")), _numero(a.get("variacao"))
+            if not itens or (valor is None and not var):
+                erros.append(f"{nome}: " + ("nao achei esse ajuste na tela" if not itens else "faltou o valor novo"))
+                continue
+            for it in itens:
+                v = _numero(it["valor"])
+                if v is None:
+                    erros.append(f"{it['nome']}: mostra '{it['valor']}', que nao e um numero")
+                    continue
+                destino = valor if valor is not None else v + var
+                r.append({"param": param, "lado": _eixo_item(it), "aba": it["aba"], "nome": it["nome"], "eixo": it["eixo"],
+                          "de": it["valor"], "para": _escrever(it["valor"], destino), "destino": destino,
+                          "esperado": v if valor is None else None, "sentido": (destino > v) - (destino < v),
+                          "por_que": "pedido do piloto"})
+        return r, erros
+
+    def desfazer(self, reg):
+        """O ultimo pacote aplicado, ao contrario."""
+        return [{"param": x["param"], "lado": x["lado"], "aba": x["aba"], "nome": x["nome"], "eixo": x["eixo"],
+                 "de": x["depois"], "para": x["antes"], "destino": _numero(x["antes"]), "esperado": None,
+                 "sentido": -x["sentido"], "por_que": "voltar ao que era"} for x in reg.get("ultimo_pacote") or []]
+
+    def registrar_aplicadas(self, tel, chave, feitas, desfez=False):
+        """Guarda o que foi mudado e conferido na tela. Devolve a lista em texto."""
+        with tel.lock:
+            reg = self._reg(chave)
+            boas = [f for f in feitas if f.get("ok") and not _iguais(f["antes"], f["depois"])]
+            for f in boas:
+                for it in reg["itens"].values():
+                    if classificar(it["nome"]) == f["param"] and _norm(it["nome"]) == _norm(f["nome"]) and it["eixo"] == f["eixo"]:
+                        it["valor"] = f["depois"]
+            for f in _por_lado(boas):
+                self._nova_mudanca(tel, tel.dados, reg, f["nome"], f["lado"] or "carro", f["antes"], f["depois"], None)
+            if boas:
+                reg["ultimo_pacote"] = None if desfez else [
+                    {k: f.get(k) for k in ("param", "lado", "aba", "nome", "eixo", "antes", "depois", "sentido")} for f in boas]
+            self._salvar()
+        return [f"{f['nome']}{_LADO.get(f['lado'], '') if not re.search('diant|tras|front', _norm(f['nome'])) else ''} de "
+                f"{f['antes']} para {f['depois']}" + (f" ({f['obs']})" if f.get("obs") else "") for f in _por_lado(boas)]
 
     # ------------------------------------------------------------ mudancas
     def _nova_mudanca(self, tel, d, reg, nome, eixo, de, para, texto):
@@ -626,7 +733,7 @@ class Acertos:
                 "por_volta": tel.dinamica.para_acerto(d).get("por_volta")}
 
     def mudanca(self, tel, d, acao, args):
-        """Ferramenta mudanca_de_acerto."""
+        """Ferramenta anotar_acerto. So anota: nao mexe no jogo."""
         chave = self._chave(d)
         if not chave:
             return {"erro": "O jogo nao diz qual e o carro e a pista."}
@@ -645,7 +752,7 @@ class Acertos:
             self._salvar()
             r = {"ok": True, "mudancas": [_resumo_mudanca(m) for m in grupo]}
             if res == "piorou":
-                r["conselho"] = "Volte para o valor de antes e tente outro ajuste."
+                r["conselho"] = "Ofereca voltar agora com aplicar_acerto acao=desfazer, e depois tente outro caminho."
             return r
         # registrar ou corrigir um valor
         nome, para = str(args.get("ajuste") or "").strip(), str(args.get("para") or "").strip()
@@ -656,6 +763,8 @@ class Acertos:
         param = classificar(nome)
         itens = [it for it in reg["itens"].values() if _norm(it["nome"]) == _norm(nome) and eixo in (it["eixo"], "carro")]
         itens = itens or (self._achar(reg, param, lado) if param else [])
+        if itens and all(_iguais(it["valor"], para) for it in itens) and acao != "corrigir":
+            return {"ok": True, "obs": f"{nome} ja estava em {para}; nada a anotar."}
         if eixo in ("DE", "DD", "TE", "TD"):
             itens = [it for it in itens if it["eixo"] == eixo] or itens
         de = str(args.get("de") or "").strip() or (_juntar_valores(itens) if itens else None)
@@ -721,11 +830,59 @@ class Acertos:
                     texto += f"; {nome} por volta de {a:g} para {b:g}"
             if abs(depois["litros"] - antes["litros"]) >= 8:
                 texto += "; o combustivel era diferente, entao o tempo nao compara direito"
-        tel.eventos.append(texto + ". Pergunte se o carro melhorou e registre em mudanca_de_acerto.")
+        tel.eventos.append(texto + ". Pergunte se o carro melhorou e registre em anotar_acerto.")
         self._salvar()
 
 
 # ---------------------------------------------------------------- ajudantes
+_LADO = {"frente": " da frente", "tras": " de tras"}
+
+
+def _por_lado(ajustes):
+    """Junta esquerda e direita do mesmo ajuste, para falar uma vez so."""
+    vistos, r = set(), []
+    for x in ajustes:
+        k = (x["param"], x.get("nome"), x["lado"])
+        if k not in vistos:
+            vistos.add(k)
+            r.append(x)
+    return r
+
+
+def _resumo_ajuste(x):
+    nome = NOMES.get(x["param"]) or x.get("nome") or "ajuste"
+    r = {"ajuste": nome + _LADO.get(x["lado"], ""), "mudar_para": SENTIDO.get(x["param"], DUREZA)[0 if x["sentido"] > 0 else 1],
+         "por_que": x["por_que"]}
+    if x.get("de"):
+        r["de"], r["para"] = x["de"], x["para"]
+    return r
+
+
+def _pelos_pneus(medidas, sintomas):
+    """Pressao e camber saem da temperatura de volta completa, nao do relato."""
+    pneus = (medidas or {}).get("pneus_ultima_volta")
+    if not pneus:
+        return []
+    v, r = list(pneus.values()), []      # DE, DD, TE, TD
+    for lado, a, b in (("frente", v[0], v[1]), ("tras", v[2], v[3])):
+        meio = (a["meio_c"] + b["meio_c"]) / 2
+        bordas = (a["dentro_c"] + a["fora_c"] + b["dentro_c"] + b["fora_c"]) / 4
+        dentro_fora = min(a["dentro_c"] - a["fora_c"], b["dentro_c"] - b["fora_c"])
+        if meio - bordas > 4:
+            r.append(("pressao_pneu", lado, -1, "o meio do pneu esta mais quente que as bordas"))
+        elif bordas - meio > 4:
+            r.append(("pressao_pneu", lado, +1, "as bordas do pneu estao mais quentes que o meio"))
+        if dentro_fora > 13:
+            r.append(("camber", lado, +1, "a borda de dentro esta quente demais"))
+        elif max(a["dentro_c"] - a["fora_c"], b["dentro_c"] - b["fora_c"]) < 1:
+            r.append(("camber", lado, -1, "a borda de fora trabalha mais que a de dentro"))
+    if "pneu_frio" in sintomas and not any(x[0] == "pressao_pneu" for x in r):
+        r += [("pressao_pneu", e, -1, "o pneu trabalha mais e esquenta") for e in ("frente", "tras")]
+    if "pneu_superaquecendo" in sintomas and not any(x[0] == "pressao_pneu" for x in r):
+        r += [("pressao_pneu", e, +1, "o pneu dobra menos e esquenta menos") for e in ("frente", "tras")]
+    return r
+
+
 def _eixo_item(it):
     if it["eixo"] in FRENTE:
         return "frente"
@@ -762,15 +919,14 @@ def _juntar_valores(itens):
     return ", ".join(f"{it['eixo'] if it['eixo'] != 'carro' else it['nome']} {it['valor']}" for it in itens)
 
 
-def _um_clique(param, itens, sentido):
-    """Valor novo quando da para ter certeza do tamanho do clique (numero inteiro sozinho, ate 50)."""
-    valores = {_norm(it["valor"]) for it in itens}
-    if param not in PASSO_1 or len(valores) != 1:
-        return None
-    v = valores.pop()
-    if not re.fullmatch(r"\d{1,2}", v) or not 0 <= int(v) + sentido <= 50:
-        return None
-    return str(int(v) + sentido)
+def _escrever(texto, numero):
+    """O mesmo texto da tela com o numero novo ('56.0 / 44.0' com 57 vira '57.0 / 43.0')."""
+    m = re.search(r"[-+]?\d+(?:[.,](\d+))?", str(texto).replace("\u2212", "-"))
+    casas = len(m.group(1) or "")
+    par = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*/\s*(\d+(?:[.,]\d+)?)\s*", str(texto))
+    if par and abs(_numero(par.group(1)) + _numero(par.group(2)) - 100) < .2:
+        return f"{numero:.{casas}f} / {100 - numero:.{casas}f}"
+    return str(texto).replace("\u2212", "-")[:m.start()] + f"{numero:.{casas}f}" + str(texto)[m.end():]
 
 
 def _descr_mudanca(m):
